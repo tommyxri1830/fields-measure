@@ -81,7 +81,7 @@ function stop() {
   M = null; keep(); map.doubleClickZoom.enable();
   document.body.classList.remove('measuring', 'gps');
   $('search').hidden = $('home').hidden = false; $('tools').hidden = $('read').hidden = true;
-  native?.keepOn(false); draft.clearLayers(); handles.clearLayers(); drawSaved();
+  keepOn(false); draft.clearLayers(); handles.clearLayers(); drawSaved();
 }
 const need = { area: 3, line: 2, point: 1 };
 function readout() {
@@ -103,7 +103,7 @@ function draw() {
   const g = M.mode === 'gps';
   document.body.classList.toggle('gps', g); $('gpsbar').hidden = !g;
   $('bWalk').hidden = M.type === 'point'; $('bWalk').className = M.walking ? 'red' : ''; $('bWalk').innerHTML = M.walking ? ic(I.pause, 'Παύση') : ic(I.play, M.pts.length ? 'Συνέχισε' : 'Ξεκίνα');
-  native?.keepOn(g);
+  keepOn(g);
   $('bUndo').disabled = !M.undo.length; $('bRedo').disabled = !M.redo.length; $('bDel').disabled = M.sel < 0; $('bDone').disabled = M.pts.length < need[M.type];
   $('bDone').textContent = g && M.type !== 'point' ? 'Τέλος μέτρησης' : 'Αποθήκευση';
 }
@@ -259,8 +259,8 @@ $('bSet').onclick = function settings() {
   each('[data-k]', d => { if (d.k === 'base') setBase(d.v); else { cfg.unit = d.v; saveCfg(); drawSaved(); } settings(); });
   $('sImp').onclick = () => $('file').click();
   const day = () => { const d = new Date(); return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map(x => String(x).padStart(2, '0')).join('-'); };
-  $('sKml').onclick = () => saveFile(`stremma-${day()}.kml`, KML, Geo.toKML(items));
-  $('sGj').onclick = () => saveFile(`stremma-${day()}.geojson`, 'application/geo+json', Geo.toGeoJSON(items));
+  $('sKml').onclick = () => exportFile(`stremma-${day()}.kml`, KML, Geo.toKML(items));
+  $('sGj').onclick = () => exportFile(`stremma-${day()}.geojson`, 'application/geo+json', Geo.toGeoJSON(items));
 };
 $('file').onchange = async e => {
   const f = e.target.files[0]; if (!f) return;
@@ -275,12 +275,29 @@ $('file').onchange = async e => {
 };
 
 /* ---------- έξοδος προς το κινητό ---------- */
+// Κρατά την οθόνη ανοιχτή όσο μετρά το GPS. Το σύστημα αφήνει το κλείδωμα όταν κρύβεται η σελίδα, οπότε το ξαναζητά.
+let wake = null, wakeOn = false, asking = false;
+async function keepOn(on) {
+  wakeOn = on;
+  if (native) return native.keepOn(on);
+  if (!on) { const w = wake; wake = null; return w?.release().catch(() => {}); }
+  if (asking || (wake && !wake.released) || !navigator.wakeLock || document.hidden) return;
+  asking = true;
+  try { const w = await navigator.wakeLock.request('screen'); if (wakeOn) wake = w; else w.release(); } catch {} finally { asking = false; }
+}
+document.addEventListener('visibilitychange', () => { if (wakeOn) keepOn(true); });
 const KML = 'application/vnd.google-earth.kml+xml', fname = s => s.replace(/[\\/:*?"<>|\x00-\x1f]+/g, '_').slice(0, 60) || 'metrisi';
 function saveFile(name, mime, text) {
   if (native) return native.saveFile(name, mime, text);
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: mime })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
-const shareFile = (n, m, t) => native ? native.shareFile(n, m, t) : saveFile(n, m, t);
+const shareFile = async (n, m, t) => {
+  if (native) return native.shareFile(n, m, t);
+  const files = [new File([t], n, { type: m })];
+  if (!navigator.canShare?.({ files })) return saveFile(n, m, t);
+  try { await navigator.share({ files }); } catch (e) { if (e.name !== 'AbortError') saveFile(n, m, t); }
+};
+const touch = matchMedia('(pointer:coarse)').matches, exportFile = (n, m, t) => (native || !touch ? saveFile : shareFile)(n, m, t);
 const shareText = async t => { if (native) return native.shareText(t); try { if (navigator.share) await navigator.share({ text: t }); else { await navigator.clipboard.writeText(t); toast('Αντιγράφηκε.'); } } catch {} };
 const openUrl = u => native ? native.openUrl(u) : window.open(u, '_blank');
 
@@ -311,4 +328,4 @@ $('bLayer').onclick = () => setBase(cfg.base === 'sat' ? 'osm' : 'sat');
 setBase(cfg.base); drawSaved();
 const d = load('draft', null);
 if (d && d.pts?.length) { start(d.type, d.mode, d.pts, d.editId); fit(d.pts); toast('Συνεχίζεις τη μέτρηση που είχες αφήσει.'); }
-if (!native && 'serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');
+if (!native && 'serviceWorker' in navigator && isSecureContext) navigator.serviceWorker.register('sw.js');
