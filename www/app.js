@@ -1,0 +1,314 @@
+'use strict';
+const $ = id => document.getElementById(id), esc = Geo.esc, native = window.Android;
+const ic = (d, t = '') => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>${t}`;
+const I = {
+  layers: '<path d="m12 3 9 5-9 5-9-5zM3 13l9 5 9-5"/>', me: '<circle cx="12" cy="12" r="6"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/>',
+  list: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>', plus: '<path d="M12 5v14M5 12h14"/>',
+  set: '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',
+  undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>', redo: '<path d="m15 14 5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/>',
+  bin: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>', x: '<path d="M6 6l12 12M18 6 6 18"/>',
+  area: '<path d="M4 8 14 4l6 8-5 8-10-2z"/>', line: '<path d="M5 19 10 9l5 5 4-9"/>', point: '<path d="M12 21s7-6.5 7-12a7 7 0 0 0-14 0c0 5.500 7 12 7 12z"/><circle cx="12" cy="9" r="2.500"/>',
+  play: '<path d="M7 4v16l13-8z"/>', pause: '<path d="M8 5v14M16 5v14"/>'
+};
+[['bLayer', 'layers'], ['bMe', 'me'], ['bList', 'list', 'Χωράφια'], ['bNew', 'plus', 'Νέα μέτρηση'], ['bSet', 'set', 'Ρυθμίσεις'],
+  ['bUndo', 'undo', 'Πίσω'], ['bRedo', 'redo', 'Μπροστά'], ['bDel', 'bin', 'Σβήσε σημείο'], ['bCancel', 'x', 'Άκυρο']].forEach(([id, i, t]) => $(id).innerHTML = ic(I[i], t));
+
+/* ---------- αποθήκευση ---------- */
+const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
+const store = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { toast('Δεν έγινε αποθήκευση: γέμισε ο χώρος της εφαρμογής.'); return false; } };
+let items = load('items', []);
+const cfg = Object.assign({ unit: 'str', base: 'sat', view: [[38.6, 23.2], 7] }, load('cfg', {}));
+const saveItems = () => store('items', items), saveCfg = () => store('cfg', cfg);
+
+/* ---------- μονάδες ---------- */
+const num = (v, d) => v.toLocaleString('el-GR', { minimumFractionDigits: d, maximumFractionDigits: d });
+const UNITS = { str: ['στρέμματα', 1000, 3, 'στρ.'], m2: ['τετραγωνικά μέτρα', 1, 0, 'τ.μ.'], ha: ['εκτάρια', 10000, 4, 'εκτ.'], ac: ['acres', 4046.8564224, 3, 'ac'] };
+const fArea = (a, u = cfg.unit) => [num(a / UNITS[u][1], UNITS[u][2]), UNITS[u][3]];
+const fLen = m => m < 1000 ? num(m, m < 100 ? 1 : 0) + ' μ.' : num(m / 1000, 3) + ' χλμ.';
+const fPt = q => q[0].toFixed(6) + ', ' + q[1].toFixed(6);
+const main = o => o.type === 'area' ? fArea(Geo.area(o.pts)).join(' ') : o.type === 'line' ? fLen(Geo.length(o.pts)) : 'Σημείο';
+
+/* ---------- χάρτης ---------- */
+const map = L.map('map', { zoomControl: false, maxZoom: 21, attributionControl: false }).setView(...cfg.view);
+L.control.attribution({ position: 'bottomleft', prefix: false }).addTo(map);
+const esri = 'https://server.arcgisonline.com/ArcGIS/rest/services/';
+const BASES = {
+  sat: L.layerGroup([L.tileLayer(esri + 'World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 21, maxNativeZoom: 18, attribution: 'Εικόνες © Esri, Maxar' }),
+    L.tileLayer(esri + 'Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', { maxZoom: 21, maxNativeZoom: 18 })]),
+  osm: L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 21, maxNativeZoom: 19, attribution: '© OpenStreetMap' })
+};
+let warned = false;
+const tileFail = () => { if (!warned) { warned = true; toast('Ο χάρτης δεν φορτώνει (ίσως δεν έχεις ίντερνετ). Η μέτρηση με GPS δουλεύει κανονικά.'); } };
+[BASES.sat.getLayers()[0], BASES.osm].forEach(l => { l.on('tileerror', tileFail); l.on('tileload', () => { warned = false; }); });
+const setBase = b => { Object.values(BASES).forEach(l => map.removeLayer(l)); cfg.base = BASES[b] ? b : 'sat'; BASES[cfg.base].addTo(map); saveCfg(); };
+map.on('moveend', () => { const c = map.getCenter(); cfg.view = [[c.lat, c.lng], map.getZoom()]; saveCfg(); drawSaved(); if (M) drawHandles(); });
+
+const saved = L.layerGroup().addTo(map), draft = L.layerGroup().addTo(map), handles = L.layerGroup().addTo(map);
+const icon = (cls, size, html = '') => L.divIcon({ className: cls, iconSize: [size, size], html });
+const fit = pts => { if (pts.length === 1) map.setView(pts[0], Math.max(map.getZoom(), 17)); else map.fitBounds(pts, { paddingTopLeft: [40, 120], paddingBottomRight: [60, 200], maxZoom: 19 }); };
+function drawSaved() {
+  saved.clearLayers();
+  for (const o of items) {
+    if (M && M.editId === o.id) continue;
+    const tap = e => { if (M) return; L.DomEvent.stopPropagation(e); detail(o.id); };
+    const st = { color: o.color, weight: 3, fillOpacity: .25, bubblingMouseEvents: true };
+    let big = true;
+    if (o.type === 'point') L.circleMarker(o.pts[0], { ...st, radius: 9, color: '#fff', fillColor: o.color, fillOpacity: 1 }).on('click', tap).addTo(saved);
+    else {
+      const s = (o.type === 'area' ? L.polygon : L.polyline)(o.pts, { ...st, weight: o.type === 'line' ? 5 : 3 }).on('click', tap).addTo(saved), b = s.getBounds();
+      big = map.latLngToContainerPoint(b.getNorthEast()).distanceTo(map.latLngToContainerPoint(b.getSouthWest())) > 110;
+    }
+    if (big && !M && map.getZoom() > 11) L.marker(Geo.centre(o.pts), { interactive: false, icon: icon('nm' + (o.type === 'point' ? ' pt' : ''), 0, `<span>${esc(o.name)}${o.type === 'point' ? '' : '<br>' + main(o)}</span>`) }).addTo(saved);
+  }
+}
+
+/* ---------- μέτρηση ---------- */
+// M = {type, mode:'tap'|'gps', pts, undo, redo, sel, editId, walking}
+let M = null, shape = null;
+const copy = p => p.map(q => q.slice());
+const keep = () => { if (M) store('draft', { type: M.type, mode: M.mode, pts: M.pts, editId: M.editId }); else try { localStorage.removeItem('draft'); } catch {} };
+const change = f => { M.undo.push(copy(M.pts)); if (M.undo.length > 200) M.undo.shift(); M.redo = []; f(); keep(); draw(); };
+function start(type, mode, pts = [], editId = null) {
+  closeSheet(); $('results').hidden = true;
+  M = { type, mode, pts: copy(pts), undo: [], redo: [], sel: -1, editId, walking: false };
+  map.doubleClickZoom.disable();
+  document.body.classList.add('measuring');
+  $('search').hidden = $('home').hidden = true; $('tools').hidden = $('read').hidden = false;
+  if (mode === 'gps') { follow = true; gpsOn(); }
+  keep(); drawSaved(); draw();
+}
+function stop() {
+  M = null; keep(); map.doubleClickZoom.enable();
+  document.body.classList.remove('measuring', 'gps');
+  $('search').hidden = $('home').hidden = false; $('tools').hidden = $('read').hidden = true;
+  native?.keepOn(false); draft.clearLayers(); handles.clearLayers(); drawSaved();
+}
+const need = { area: 3, line: 2, point: 1 };
+function readout() {
+  const n = M.pts.length, left = need[M.type] - n;
+  const put = (v, u) => { $('big').innerHTML = `${v}<small>${u}</small>`; };
+  if (M.type === 'area') { put(...fArea(Geo.area(M.pts))); $('sub').textContent = n > 2 ? `Περίμετρος ${fLen(Geo.length(M.pts, true))}, ${n} σημεία` : ''; }
+  else if (M.type === 'line') { const s = fLen(Geo.length(M.pts)).split(' '); put(...s); $('sub').textContent = n > 1 ? `${n} σημεία` : ''; }
+  else { put('Σημείο', ''); $('sub').textContent = n ? fPt(M.pts[0]) : ''; }
+  if (left > 0) $('sub').textContent = M.mode === 'gps' ? (M.type === 'point' ? 'Στάσου στο σημείο και πάτησε «Σημείο εδώ»' : 'Πάτησε «Ξεκίνα» και περπάτησε, ή βάλε μόνο τις γωνίες με «Σημείο εδώ»')
+    : M.type === 'point' ? 'Πάτησε στον χάρτη' : `Πάτησε στον χάρτη ${M.type === 'area' ? 'τις γωνίες του χωραφιού' : 'τη διαδρομή'} (${left === 1 ? 'ακόμη 1 σημείο' : 'ακόμη ' + left + ' σημεία'})`;
+}
+function draw() {
+  draft.clearLayers();
+  const st = { color: '#ffd60a', weight: 4, interactive: false };
+  shape = M.type === 'point' ? null : (M.type === 'area' && M.pts.length > 2 ? L.polygon(M.pts, { ...st, fillOpacity: .25 }) : L.polyline(M.pts, st)).addTo(draft);
+  readout(); drawHandles();
+  const cross = M.type === 'area' && Geo.crosses(M.pts);
+  $('warn').hidden = !cross; $('warn').textContent = 'Οι πλευρές διασταυρώνονται, το εμβαδόν δεν είναι σωστό.';
+  const g = M.mode === 'gps';
+  document.body.classList.toggle('gps', g); $('gpsbar').hidden = !g;
+  $('bWalk').hidden = M.type === 'point'; $('bWalk').className = M.walking ? 'red' : ''; $('bWalk').innerHTML = M.walking ? ic(I.pause, 'Παύση') : ic(I.play, M.pts.length ? 'Συνέχισε' : 'Ξεκίνα');
+  native?.keepOn(g);
+  $('bUndo').disabled = !M.undo.length; $('bRedo').disabled = !M.redo.length; $('bDel').disabled = M.sel < 0; $('bDone').disabled = M.pts.length < need[M.type];
+  $('bDone').textContent = g && M.type !== 'point' ? 'Τέλος μέτρησης' : 'Αποθήκευση';
+}
+function drawHandles() {
+  handles.clearLayers();
+  if (M.walking) return;
+  const P = M.pts, n = P.length, box = map.getBounds().pad(.1), seen = P.map((q, i) => i).filter(i => box.contains(P[i]));
+  if (seen.length <= 250) for (const i of seen) {
+    const k = L.marker(P[i], { draggable: true, autoPan: false, zIndexOffset: 1000, icon: icon('v' + (i === M.sel ? ' sel' : ''), 44) }).addTo(handles);
+    let before;
+    k.on('click', () => { M.sel = M.sel === i ? -1 : i; draw(); });
+    k.on('dragstart', () => { before = copy(M.pts); [...handles.getLayers()].forEach(l => l !== k && !l.options.draggable && handles.removeLayer(l)); });
+    k.on('drag', () => { const c = k.getLatLng(); M.pts[i] = [c.lat, c.lng]; shape?.setLatLngs(M.pts); readout(); });
+    k.on('dragend', () => { const now = M.pts; M.pts = before; change(() => { M.pts = now; M.sel = i; }); });
+  }
+  if (M.type === 'point') return;
+  const last = M.type === 'area' && n > 2 ? n : n - 1;
+  for (let i = 0; i < last; i++) {
+    const a = P[i], b = P[(i + 1) % n], mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+    if (!box.contains(mid) || map.latLngToContainerPoint(a).distanceTo(map.latLngToContainerPoint(b)) < 80) continue;
+    L.marker(mid, { interactive: false, icon: icon('len', 0, `<span>${fLen(Geo.dist(a, b))}</span>`) }).addTo(handles);
+    L.marker(mid, { icon: icon('mid', 40) }).on('click', () => change(() => { M.pts.splice(i + 1, 0, mid); M.sel = i + 1; })).addTo(handles);
+  }
+}
+const addPoint = q => change(() => { if (M.type === 'point') M.pts = [q]; else M.pts.push(q); M.sel = -1; });
+map.on('click', e => { $('results').hidden = true; $('q').blur(); if (M && M.mode === 'tap') { const c = e.latlng.wrap(); addPoint([c.lat, c.lng]); } });
+const step = (from, to) => { if (!M[from].length) return; M[to].push(copy(M.pts)); M.pts = M[from].pop(); M.sel = -1; keep(); draw(); };
+$('bUndo').onclick = () => step('undo', 'redo'); $('bRedo').onclick = () => step('redo', 'undo');
+$('bDel').onclick = () => change(() => { M.pts.splice(M.sel, 1); M.sel = -1; });
+$('bCancel').onclick = cancel;
+function cancel() {
+  const d = M; stop();
+  if (d.undo.length || (d.pts.length && !d.editId)) toast('Η μέτρηση ακυρώθηκε.', () => { start(d.type, 'tap', d.pts, d.editId); });
+}
+$('bDone').onclick = () => {
+  if (M.mode === 'gps' && M.type !== 'point') { M.mode = 'tap'; M.walking = false; keep(); draw(); fit(M.pts); toast('Έλεγξε το σχήμα. Σύρε όποιο σημείο θέλεις και πάτησε «Αποθήκευση».'); return; }
+  const old = items.find(o => o.id === M.editId);
+  if (old) { const before = items; items = items.map(o => o === old ? { ...o, pts: M.pts } : o); if (!saveItems()) { items = before; return; } const id = old.id; stop(); detail(id); }
+  else form({ id: null, type: M.type, name: '', note: '', color: COLORS[0], pts: M.pts });
+};
+
+/* ---------- GPS ---------- */
+let watch = null, pos = null, follow = false;
+const meDot = L.marker([0, 0], { interactive: false, icon: icon('me', 22), zIndexOffset: 500 }), meRing = L.circle([0, 0], { radius: 1, color: '#1a73e8', weight: 1, fillOpacity: .12, interactive: false });
+const MAXACC = 15, MINSTEP = 2;
+function gpsOn() {
+  if (!navigator.geolocation) return toast('Η συσκευή δεν δίνει θέση GPS.');
+  if (watch !== null && pos) { map.setView(pos.q, Math.max(map.getZoom(), 17)); return; }
+  if (watch !== null) navigator.geolocation.clearWatch(watch); // ακόμη χωρίς θέση: ξαναδοκιμάζει
+  info('Αναζήτηση GPS…'); let first = true;
+  watch = navigator.geolocation.watchPosition(p => {
+    pos = { q: [p.coords.latitude, p.coords.longitude], acc: p.coords.accuracy, at: Date.now() };
+    meDot.setLatLng(pos.q).addTo(map); meRing.setLatLng(pos.q).setRadius(pos.acc).addTo(map); $('bMe').classList.add('on');
+    if (first) { map.setView(pos.q, Math.max(map.getZoom(), 17)); first = false; } else if (follow) map.panTo(pos.q);
+    const good = pos.acc <= MAXACC;
+    info(`Ακρίβεια GPS ±${num(pos.acc, 0)} μ.` + (good ? M?.walking ? ', καταγράφει' : '' : ', αδύναμο σήμα' + (M?.walking ? ': δεν καταγράφει' : '')));
+    if (M?.walking && good) { const l = M.pts[M.pts.length - 1]; if (!l || Geo.dist(l, pos.q) >= MINSTEP) addPoint(pos.q); }
+  }, e => {
+    if (e.code !== 1) { // προσωρινή απώλεια: η παρακολούθηση και η καταγραφή συνεχίζουν μόλις επανέλθει
+      info(pos ? 'Χάθηκε το σήμα GPS, περιμένω…' : 'Αναζήτηση GPS… βγες σε ανοιχτό χώρο.');
+      if (e.code === 2 && !pos) toast('Δεν βρέθηκε θέση. Έλεγξε ότι η Τοποθεσία είναι ανοιχτή και πάτησε ξανά.');
+      return;
+    }
+    gpsOff(); if (M?.walking) { M.walking = false; draw(); }
+    const t = 'Δεν δόθηκε άδεια τοποθεσίας. Δώσε την από τις ρυθμίσεις του κινητού.';
+    info(t); toast(t);
+  }, { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 });
+}
+function gpsOff() { if (watch !== null) navigator.geolocation.clearWatch(watch); watch = pos = null; follow = false; meDot.remove(); meRing.remove(); $('bMe').classList.remove('on'); }
+const info = t => { $('gpsinfo').textContent = t; };
+map.on('dragstart', () => { follow = false; });
+$('bMe').onclick = () => { follow = true; gpsOn(); };
+$('bWalk').onclick = () => { M.walking = !M.walking; M.sel = -1; follow = M.walking; gpsOn(); draw(); };
+$('bCorner').onclick = () => {
+  if (!pos || Date.now() - pos.at > 15000) { gpsOn(); return toast('Περίμενε να βρεθεί η θέση σου.'); }
+  addPoint(pos.q); if (pos.acc > MAXACC) toast(`Το σημείο μπήκε, αλλά με ακρίβεια μόνο ±${num(pos.acc, 0)} μ.`);
+};
+
+/* ---------- φύλλα ---------- */
+const COLORS = ['#ffd60a', '#ff6b35', '#e6399b', '#35c2ff', '#7be04b', '#ffffff'];
+let onClose = null;
+function sheet(title, html, close) {
+  onClose = close || null; $('toast').hidden = true;
+  $('sheet').innerHTML = `<div class="hd"><h2>${esc(title)}</h2><button data-close aria-label="Κλείσιμο">${ic(I.x)}</button></div>${html}`;
+  $('sheet').hidden = $('shade').hidden = false; $('sheet').scrollTop = 0;
+  $('sheet').querySelector('[data-close]').onclick = closeSheet;
+}
+function closeSheet() { const f = onClose; onClose = null; $('sheet').hidden = $('shade').hidden = true; f?.(); }
+$('shade').onclick = closeSheet;
+const each = (s, f) => $('sheet').querySelectorAll(s).forEach(b => b.onclick = () => f(b.dataset, b));
+
+$('bNew').onclick = () => {
+  sheet('Τι θέλεις να μετρήσεις;', [['area', 'Εμβαδόν'], ['line', 'Απόσταση'], ['point', 'Σημείο']].map(([t, n]) =>
+    `<div class="pick"><b>${ic(I[t])}${n}</b><button data-t="${t}" data-m="tap">Στον χάρτη</button><button data-t="${t}" data-m="gps" class="main">Με GPS</button></div>`).join('')
+    + '<p>Στον χάρτη: πατάς τις γωνίες πάνω στη δορυφορική εικόνα. Με GPS: περπατάς γύρω από το χωράφι.</p>');
+  each('[data-t]', d => start(d.t, d.m));
+};
+function form(o) {
+  const names = { area: 'Χωράφι', line: 'Απόσταση', point: 'Σημείο' }, def = o.name || `${names[o.type]} ${items.filter(x => x.type === o.type).length + 1}`;
+  let color = o.color;
+  sheet(o.id ? 'Στοιχεία' : 'Αποθήκευση', `<label for="fN">Όνομα</label><input class="f" id="fN" maxlength="80" value="${esc(def)}">
+    <label for="fT">Σημειώσεις (καλλιέργεια, ιδιοκτήτης, ΚΑΕΚ)</label><textarea class="f" id="fT" rows="3">${esc(o.note)}</textarea>
+    <label>Χρώμα</label><div class="chips cols">${COLORS.map((c, i) => `<button data-c="${c}" style="background-color:${c}" aria-label="Χρώμα ${i + 1}" aria-pressed="${c === color}"></button>`).join('')}</div>
+    <div class="acts"><button class="main wide" id="fS">Αποθήκευση</button></div>`);
+  each('[data-c]', (d, b) => { color = d.c; $('sheet').querySelectorAll('[data-c]').forEach(x => x.setAttribute('aria-pressed', x === b)); });
+  $('fS').onclick = () => {
+    const n = { ...o, id: o.id || Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name: $('fN').value.trim() || def, note: $('fT').value.trim(), color, at: o.at || Date.now() };
+    const before = items; items = o.id ? items.map(x => x.id === o.id ? n : x) : [...items, n];
+    if (!saveItems()) { items = before; return; }
+    if (M) stop(); else drawSaved();
+    detail(n.id);
+  };
+}
+function detail(id) {
+  const o = items.find(x => x.id === id); if (!o) return;
+  const a = Geo.area(o.pts), r = (k, v, c = '') => `<tr class="${c}"><td>${k}</td><td>${v}</td></tr>`;
+  const rows = o.type === 'area' ? [cfg.unit, ...Object.keys(UNITS).filter(u => u !== cfg.unit)].map((u, i) => r(i ? UNITS[u][0][0].toUpperCase() + UNITS[u][0].slice(1) : 'Εμβαδόν', fArea(a, u).join(' '), i ? '' : 'top')).join('') + r('Περίμετρος', fLen(Geo.length(o.pts, true)))
+    : o.type === 'line' ? r('Απόσταση', fLen(Geo.length(o.pts)), 'top') : r('Συντεταγμένες', fPt(o.pts[0]));
+  sheet(o.name, `<table class="vals">${rows}${r('Ημερομηνία', new Date(o.at).toLocaleDateString('el-GR'))}</table>${o.note ? `<h3>Σημειώσεις</h3><p style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(o.note)}</p>` : ''}
+    <div class="acts"><button id="dShow">Στον χάρτη</button><button id="dShape">Αλλαγή σχήματος</button><button id="dInfo">Όνομα και χρώμα</button><button id="dNav">Οδηγίες</button>
+    <button id="dText">Κοινοποίηση</button><button id="dKml">Αρχείο KML</button><button id="dDel" class="red wide">Διαγραφή</button></div>`);
+  $('dShow').onclick = () => { closeSheet(); fit(o.pts); };
+  $('dShape').onclick = () => { start(o.type, 'tap', o.pts, o.id); fit(o.pts); };
+  $('dInfo').onclick = () => form(o);
+  const c = Geo.centre(o.pts), url = q => `https://www.google.com/maps/search/?api=1&query=${q[0].toFixed(6)},${q[1].toFixed(6)}`;
+  $('dNav').onclick = () => openUrl(`https://www.google.com/maps/dir/?api=1&destination=${c[0].toFixed(6)},${c[1].toFixed(6)}`);
+  $('dText').onclick = () => shareText([o.name, o.type === 'area' ? `Εμβαδόν: ${main(o)} (${fArea(a, 'm2').join(' ')})\nΠερίμετρος: ${fLen(Geo.length(o.pts, true))}` : o.type === 'line' ? 'Απόσταση: ' + main(o) : fPt(o.pts[0]), o.note, url(c)].filter(Boolean).join('\n'));
+  $('dKml').onclick = () => shareFile(fname(o.name) + '.kml', KML, Geo.toKML([o]));
+  $('dDel').onclick = () => { const before = items; items = items.filter(x => x.id !== id); if (!saveItems()) { items = before; return; } closeSheet(); drawSaved();
+    toast(`Διαγράφηκε: ${o.name}`, () => { items = [...items, o]; saveItems(); drawSaved(); }); };
+}
+$('bList').onclick = () => {
+  const sum = items.filter(o => o.type === 'area').reduce((s, o) => s + Geo.area(o.pts), 0);
+  sheet('Τα χωράφια μου', items.length ? `<p>Σύνολο έκτασης: <b>${fArea(sum).join(' ')}</b></p>${items.length > 6 ? '<input class="f" id="lq" type="search" placeholder="Αναζήτηση στο όνομα ή στις σημειώσεις" aria-label="Αναζήτηση">' : ''}<div id="lst"></div>`
+    : '<p>Δεν έχεις αποθηκεύσει τίποτα ακόμη. Πάτησε «Νέα μέτρηση» για να ξεκινήσεις, ή φέρε αρχείο KML από τις Ρυθμίσεις.</p>');
+  if (!items.length) return;
+  const plain = s => s.toLocaleLowerCase('el').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const fill = q => {
+    const l = [...items].sort((a, b) => b.at - a.at).filter(o => plain(o.name + ' ' + o.note).includes(plain(q)));
+    $('lst').innerHTML = l.map(o => `<button class="item" data-id="${esc(o.id)}"><i style="background:${esc(o.color)};box-shadow:0 0 0 1px #0003"></i><span>${esc(o.name)}<small>${new Date(o.at).toLocaleDateString('el-GR')}</small></span><strong>${main(o)}</strong></button>`).join('') || '<p>Κανένα αποτέλεσμα.</p>';
+    each('[data-id]', d => { const o = items.find(x => x.id === d.id); fit(o.pts); detail(o.id); });
+  };
+  fill(''); if ($('lq')) $('lq').oninput = e => fill(e.target.value);
+};
+$('bSet').onclick = function settings() {
+  const chips = (k, l) => `<div class="chips">${l.map(([v, t]) => `<button data-k="${k}" data-v="${v}" aria-pressed="${cfg[k] === v}">${t}</button>`).join('')}</div>`;
+  const off = items.length ? '' : 'disabled';
+  sheet('Ρυθμίσεις', `<h3>Μονάδα εμβαδού</h3>${chips('unit', Object.entries(UNITS).map(([k, u]) => [k, u[0][0].toUpperCase() + u[0].slice(1)]))}
+    <h3>Χάρτης</h3>${chips('base', [['sat', 'Δορυφορικός'], ['osm', 'Δρόμοι']])}
+    <h3>Αρχεία και αντίγραφο ασφαλείας</h3><div class="acts" style="margin:0"><button id="sImp" class="wide">Εισαγωγή KML ή GeoJSON</button><button id="sKml" ${off}>Όλα σε KML</button><button id="sGj" ${off}>Όλα σε GeoJSON</button></div>
+    <p>Οι μετρήσεις μένουν μόνο στο κινητό σου. Αν σβήσεις την εφαρμογή, χάνονται, οπότε κράτα αντίγραφο GeoJSON.</p>
+    <h3>Ακρίβεια</h3><p>Το GPS του κινητού έχει συνήθως απόκλιση λίγων μέτρων. Οι μετρήσεις είναι ενδεικτικές και δεν αντικαθιστούν τοπογραφικό διάγραμμα.</p>`);
+  each('[data-k]', d => { if (d.k === 'base') setBase(d.v); else { cfg.unit = d.v; saveCfg(); drawSaved(); } settings(); });
+  $('sImp').onclick = () => $('file').click();
+  const day = () => { const d = new Date(); return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map(x => String(x).padStart(2, '0')).join('-'); };
+  $('sKml').onclick = () => saveFile(`stremma-${day()}.kml`, KML, Geo.toKML(items));
+  $('sGj').onclick = () => saveFile(`stremma-${day()}.geojson`, 'application/geo+json', Geo.toGeoJSON(items));
+};
+$('file').onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  try {
+    const r = Geo.parse(await f.text()); if (!r.items.length) throw Error('empty');
+    const add = r.items.map((o, i) => ({ ...o, id: Date.now().toString(36) + i + Math.random().toString(36).slice(2, 6), name: o.name || `Εισαγωγή ${i + 1}`, color: o.color || COLORS[0] }));
+    const before = items; items = [...items, ...add]; if (!saveItems()) { items = before; return; }
+    closeSheet(); drawSaved(); fit(add.flatMap(o => o.pts));
+    toast(`Προστέθηκαν ${add.length}.` + (r.holes ? ' Προσοχή: τα εσωτερικά κενά των πολυγώνων αγνοήθηκαν, το εμβαδόν τους βγαίνει μεγαλύτερο.' : ''));
+  } catch { closeSheet(); toast(/\.kmz$/i.test(f.name) ? 'Τα αρχεία KMZ δεν υποστηρίζονται. Αποθήκευσέ το ως KML.' : 'Το αρχείο δεν διαβάστηκε. Χρειάζεται KML ή GeoJSON.'); }
+  finally { e.target.value = ''; }
+};
+
+/* ---------- έξοδος προς το κινητό ---------- */
+const KML = 'application/vnd.google-earth.kml+xml', fname = s => s.replace(/[\\/:*?"<>|\x00-\x1f]+/g, '_').slice(0, 60) || 'metrisi';
+function saveFile(name, mime, text) {
+  if (native) return native.saveFile(name, mime, text);
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: mime })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+const shareFile = (n, m, t) => native ? native.shareFile(n, m, t) : saveFile(n, m, t);
+const shareText = async t => { if (native) return native.shareText(t); try { if (navigator.share) await navigator.share({ text: t }); else { await navigator.clipboard.writeText(t); toast('Αντιγράφηκε.'); } } catch {} };
+const openUrl = u => native ? native.openUrl(u) : window.open(u, '_blank');
+
+/* ---------- αναζήτηση ---------- */
+$('search').onsubmit = async e => {
+  e.preventDefault(); const q = $('q').value.trim(), R = $('results'); if (!q) return; $('q').blur();
+  const c = Geo.coords(q); if (c) { R.hidden = true; map.setView(c, 17); return; }
+  R.hidden = false; R.innerHTML = '<p>Αναζήτηση…</p>';
+  try {
+    const r = await fetch('https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&accept-language=el&q=' + encodeURIComponent(q)); if (!r.ok) throw 0;
+    const l = await r.json();
+    R.innerHTML = l.map((x, i) => `<button data-i="${i}">${esc(x.display_name)}</button>`).join('') || '<p>Δεν βρέθηκε. Δοκίμασε και τον νομό, π.χ. «Άνω Μέρος, Αρκαδία».</p>';
+    R.querySelectorAll('button').forEach(b => b.onclick = () => { R.hidden = true; const p = l[b.dataset.i]; map.setView([+p.lat, +p.lon], 15); });
+  } catch { R.innerHTML = '<p>Η αναζήτηση δεν δουλεύει αυτή τη στιγμή. Έλεγξε το ίντερνετ.</p>'; }
+};
+
+/* ---------- μηνύματα, πίσω, εκκίνηση ---------- */
+let tt;
+function toast(t, undo) {
+  const [s, b] = $('toast').children; s.textContent = t; b.hidden = !undo; b.onclick = () => { $('toast').hidden = true; undo(); };
+  $('toast').hidden = false; clearTimeout(tt); tt = setTimeout(() => { $('toast').hidden = true; }, 6000);
+}
+window.onBack = () => { // true: το χειρίστηκε η σελίδα
+  if (!$('sheet').hidden) closeSheet(); else if (!$('results').hidden) $('results').hidden = true; else if (M) cancel(); else return false;
+  return true;
+};
+$('bLayer').onclick = () => setBase(cfg.base === 'sat' ? 'osm' : 'sat');
+setBase(cfg.base); drawSaved();
+const d = load('draft', null);
+if (d && d.pts?.length) { start(d.type, d.mode, d.pts, d.editId); fit(d.pts); toast('Συνεχίζεις τη μέτρηση που είχες αφήσει.'); }
+if (!native && 'serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');

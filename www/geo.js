@@ -1,0 +1,98 @@
+// Υπολογισμοί πάνω στο ελλειψοειδές WGS84 και ανάγνωση/εγγραφή αρχείων. pts = [[lat,lng],…]
+const Geo = (() => {
+  const W = geodesic.Geodesic.WGS84;
+  const dist = (a, b) => W.Inverse(a[0], a[1], b[0], b[1], geodesic.Geodesic.DISTANCE).s12;
+  const length = (p, closed) => {
+    let s = 0;
+    for (let i = 1; i < p.length; i++) s += dist(p[i - 1], p[i]);
+    return closed && p.length > 2 ? s + dist(p[p.length - 1], p[0]) : s;
+  };
+  const area = p => {
+    if (p.length < 3) return 0;
+    const g = W.Polygon(false);
+    p.forEach(q => g.AddPoint(q[0], q[1]));
+    return Math.abs(g.Compute(false, true).area);
+  };
+  const side = (a, b, c) => Math.sign((b[1] - a[1]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[1] - a[1]));
+  const crosses = p => {
+    const n = p.length;
+    if (n < 4 || n > 1500) return false;
+    for (let i = 0; i < n; i++) for (let j = i + 2; j < n; j++) {
+      if (i === 0 && j === n - 1) continue;
+      const a = p[i], b = p[i + 1], c = p[j], d = p[(j + 1) % n];
+      if (side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0) return true;
+    }
+    return false;
+  };
+  const centre = p => {
+    if (p.length < 3) return p[Math.floor(p.length / 2)];
+    const [oy, ox] = p[0]; let s = 0, x = 0, y = 0;
+    p.forEach((a, i) => {
+      const b = p[(i + 1) % p.length], ax = a[1] - ox, ay = a[0] - oy, bx = b[1] - ox, by = b[0] - oy, c = ax * by - bx * ay;
+      s += c; x += (ax + bx) * c; y += (ay + by) * c;
+    });
+    return Math.abs(s) < 1e-16 ? p[0] : [oy + y / (3 * s), ox + x / (3 * s)];
+  };
+  const ok = q => Number.isFinite(q[0]) && Number.isFinite(q[1]) && Math.abs(q[0]) <= 90 && Math.abs(q[1]) <= 180;
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+  const open = p => { // αφαιρεί το τελευταίο σημείο όταν επαναλαμβάνει το πρώτο
+    const a = p[0], b = p[p.length - 1];
+    return p.length > 3 && a[0] === b[0] && a[1] === b[1] ? p.slice(0, -1) : p;
+  };
+  const toGeoJSON = items => JSON.stringify({ type: 'FeatureCollection', features: items.map(o => {
+    const c = o.pts.map(q => [q[1], q[0]]);
+    return { type: 'Feature', properties: { name: o.name, note: o.note, color: o.color, at: o.at },
+      geometry: o.type === 'area' ? { type: 'Polygon', coordinates: [[...c, c[0]]] }
+        : o.type === 'line' ? { type: 'LineString', coordinates: c } : { type: 'Point', coordinates: c[0] } };
+  }) }, null, 1);
+  const toKML = items => '<?xml version="1.0" encoding="UTF-8"?>\n<kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>Στρέμμα</name>\n' + items.map(o => {
+    const c = o.pts.map(q => q[1].toFixed(8) + ',' + q[0].toFixed(8) + ',0'), h = o.color.slice(1), k = h.slice(4) + h.slice(2, 4) + h.slice(0, 2);
+    const g = o.type === 'area' ? `<Polygon><outerBoundaryIs><LinearRing><coordinates>${[...c, c[0]].join(' ')}</coordinates></LinearRing></outerBoundaryIs></Polygon>`
+      : o.type === 'line' ? `<LineString><tessellate>1</tessellate><coordinates>${c.join(' ')}</coordinates></LineString>` : `<Point><coordinates>${c[0]}</coordinates></Point>`;
+    return `<Placemark><name>${esc(o.name)}</name><description>${esc(o.note)}</description><Style><LineStyle><color>ff${k}</color><width>3</width></LineStyle><PolyStyle><color>55${k}</color></PolyStyle></Style>${g}</Placemark>`;
+  }).join('\n') + '\n</Document></kml>';
+  // Επιστρέφει {items, holes}: οι εσωτερικές τρύπες πολυγώνων δεν υποστηρίζονται και μετριούνται για προειδοποίηση
+  const parse = text => {
+    const items = []; let holes = 0;
+    const add = (type, pts, p) => {
+      pts = type === 'area' ? open(pts) : pts;
+      if (pts.length >= { area: 3, line: 2, point: 1 }[type] && pts.every(ok)) items.push({ type, pts, name: String(p.name || ''), note: String(p.note || p.description || ''), color: /^#[0-9a-f]{6}$/i.test(p.color) ? p.color : null, at: Number(p.at) || Date.now() });
+    };
+    if (text.trim().replace(/^\uFEFF/, '')[0] === '{') {
+      const ll = a => a.map(c => [Number(c[1]), Number(c[0])]);
+      const geom = (g, p) => {
+        if (!g) return;
+        const c = g.coordinates, poly = r => { holes += r.length - 1; add('area', ll(r[0]), p); };
+        if (g.type === 'Polygon') poly(c); else if (g.type === 'MultiPolygon') c.forEach(poly);
+        else if (g.type === 'LineString') add('line', ll(c), p); else if (g.type === 'MultiLineString') c.forEach(l => add('line', ll(l), p));
+        else if (g.type === 'Point') add('point', ll([c]), p); else if (g.type === 'MultiPoint') c.forEach(q => add('point', ll([q]), p));
+        else if (g.type === 'GeometryCollection') g.geometries.forEach(x => geom(x, p));
+      };
+      const j = JSON.parse(text.trim().replace(/^\uFEFF/, ''));
+      if (j.type === 'FeatureCollection') j.features.forEach(f => geom(f.geometry, f.properties || {}));
+      else if (j.type === 'Feature') geom(j.geometry, j.properties || {}); else geom(j, {});
+    } else {
+      const d = new DOMParser().parseFromString(text, 'text/xml'), all = (e, t) => [...e.getElementsByTagNameNS('*', t)];
+      if (d.getElementsByTagName('parsererror').length) throw Error('xml');
+      const co = e => (all(e, 'coordinates')[0]?.textContent || '').trim().split(/\s+/).filter(Boolean).map(s => { const a = s.split(',').map(Number); return [a[1], a[0]]; });
+      all(d, 'Placemark').forEach(m => {
+        const kid = t => [...m.children].find(c => c.localName === t)?.textContent.trim();
+        const p = { name: kid('name'), note: kid('description') };
+        const col = all(m, 'LineStyle')[0] && all(all(m, 'LineStyle')[0], 'color')[0]?.textContent.trim();
+        if (/^[0-9a-f]{8}$/i.test(col)) p.color = '#' + col.slice(6) + col.slice(4, 6) + col.slice(2, 4);
+        all(m, 'Polygon').forEach(e => { const o = all(e, 'outerBoundaryIs')[0]; holes += all(e, 'innerBoundaryIs').length; if (o) add('area', co(o), p); });
+        all(m, 'LineString').forEach(e => add('line', co(e), p));
+        all(m, 'Point').forEach(e => add('point', co(e), p));
+      });
+    }
+    return { items, holes };
+  };
+  // «37.98, 23.72» ή «37,98 23,72»
+  const coords = s => {
+    const m = s.trim().match(/^(-?\d{1,2}(?:[.,]\d+)?)\s*[°]?\s*[,;\s]\s*(-?\d{1,3}(?:[.,]\d+)?)\s*[°]?$/);
+    if (!m) return null;
+    const q = [m[1], m[2]].map(x => Number(x.replace(',', '.')));
+    return ok(q) ? q : null;
+  };
+  return { dist, length, area, crosses, centre, toGeoJSON, toKML, parse, coords, esc };
+})();
