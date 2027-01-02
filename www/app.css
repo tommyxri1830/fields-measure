@@ -81,3 +81,8 @@ body.measuring #toast{bottom:calc(150px + var(--b))}body.gps #toast{bottom:calc(
 #bKaek{font-size:13px;font-weight:700}.kk span{position:absolute;transform:translate(-50%,-50%);white-space:nowrap;font:600 12px/1 Roboto,system-ui,sans-serif;color:#fff;text-shadow:0 0 3px #000,0 0 3px #000,0 0 2px #000}
 #kFind{width:100%;margin-top:8px}#sheet #kMsg{margin:8px 0 0}
 #sheet .hint{font-size:14px;margin:4px 0 0;overflow-wrap:anywhere}#sheet .hint:empty{display:none}#sheet .hint.bad{color:var(--red)}select.f{text-overflow:ellipsis}
+.ln{display:flex;align-items:center;gap:6px;border-top:1px solid var(--line)}.ln .item{border-top:0;flex:1;min-width:0;width:auto}.grp+.ln{border-top:0}
+.ok{flex:none;width:48px;height:48px;padding:0;border-radius:50%;display:grid;place-items:center}button.ok{background:none;border:2px solid var(--box);color:var(--box);width:44px;height:44px;min-height:44px}span.ok,button.ok[aria-pressed=true]{background:#2e7d32;border-color:#2e7d32;color:#fff}span.ok{width:28px;height:28px}span.ok svg{width:18px;height:18px}
+#lSee,#lMore{margin-bottom:10px}#lSee button{flex:1 1 auto;padding:0 10px}#lMore button{min-height:44px}#lMore [aria-pressed=true]{background:var(--ink);color:var(--card)}
+#dSeen{width:100%;min-height:54px;margin-bottom:8px}#dSeen.seen{background:#2e7d32;color:#fff}
+.nm.sn span{background:#1f6b2ce6}.tk{display:grid;place-items:center;border-radius:50%;background:#2e7d32;color:#fff;border:1.5px solid #fff}.tk svg{width:12px;height:12px;stroke-width:4}

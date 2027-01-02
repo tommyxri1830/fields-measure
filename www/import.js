@@ -20,8 +20,8 @@ const Import = (() => {
     orientation: ['Προσανατολισμός', 'orientation προσανατολισμοσ aspect εκθεση', s => { const n = Number(s.replace(',', '.').replace(/°$/, '')); if (Number.isFinite(n)) return n >= 0 && n <= 360 ? Math.round(n) % 360 : undefined; const k = key(s); return (Object.hasOwn(SHORT, k) ? SHORT[k] : null) ?? DIR.find(d => d[0].test(k))?.[1]; }, v => dirText(v)],
     note: ['Σημειώσεις', 'note notes σημειωσεισ σημειωση παρατηρησεισ description περιγραφη comments comment remarks σχολια', s => s]
   };
-  const OWN = new Set([...Object.keys(T), 'description', 'color', 'at']);
-  const SYSTEM = /^(objectid|fid|ogcfid|gid|globalid|shape(area|leng(th)?)?|color|at|style(url|hash)?|stroke(width|opacity)?|fill(opacity)?|tessellate|extrude|visibility|altitudemode|draworder|icon)$/;
+  const OWN = new Set([...Object.keys(T), 'description', 'color', 'at', 'visited']);
+  const SYSTEM = /^(visited|objectid|fid|ogcfid|gid|globalid|shape(area|leng(th)?)?|color|at|style(url|hash)?|stroke(width|opacity)?|fill(opacity)?|tessellate|extrude|visibility|altitudemode|draworder|icon)$/;
   // Πρόταση: ίδιο όνομα, μετά όνομα που το περιέχει (ΑΦΜ_ΠΑΡΑΓΩΓΟΥ), μετά κομμένο όνομα shapefile (Καλλιεργει)
   const guess = (fields, raws) => {
     const map = {}, used = new Set(), fits = (id, f) => raws.some(p => { const s = text(p[f]); return s && T[id][2](s) !== undefined; });
@@ -42,7 +42,7 @@ const Import = (() => {
       if (rest) for (const f in p) { const s = text(p[f]); if (s && !skip.has(f) && !SYSTEM.test(key(f))) notes.push(`${f}: ${s}`); }
       out.push({ type: o.type, pts: o.pts, at: o.at, color: o.color || COLORS[0], id: newId(i),
         name: v.name || (v.kaek ? Kaek.name(v.kaek, null, [...items, ...out]) : `Εισαγωγή ${i + 1}`), note: [v.note, ...notes].filter(Boolean).join('\n').slice(0, 4000),
-        ...(v.kaek ? { kaek: v.kaek } : {}), ...(v.afm ? { afm: v.afm } : {}), ...(v.crop ? { crop: v.crop, vars: v.variety || [] } : {}), ...(v.irrigation ? { irr: v.irrigation } : {}), ...(v.orientation != null ? { dir: v.orientation } : {}) });
+        ...(o.seen ? { seen: o.seen } : {}), ...(v.kaek ? { kaek: v.kaek } : {}), ...(v.afm ? { afm: v.afm } : {}), ...(v.crop ? { crop: v.crop, vars: v.variety || [] } : {}), ...(v.irrigation ? { irr: v.irrigation } : {}), ...(v.orientation != null ? { dir: v.orientation } : {}) });
     });
     return out;
   };

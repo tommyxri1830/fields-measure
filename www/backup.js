@@ -77,7 +77,7 @@ const Backup = (() => {
     if (!o || !idOk(o.id) || !['area', 'line', 'point'].includes(o.type) || !Array.isArray(o.pts) || o.pts.length < { area: 3, line: 2, point: 1 }[o.type] || !o.pts.every(pt)) return null;
     return { id: o.id, type: o.type, name: str(o.name, 200) || 'Χωρίς όνομα', note: str(o.note, 20000), color: /^#[0-9a-f]{6}$/i.test(o.color) ? o.color : COLORS[0], pts: o.pts, at: Number.isFinite(o.at) ? o.at : Date.now(),
       ...(Object.hasOwn(Geo.CROPS, String(o.crop)) ? { crop: o.crop, vars: (Array.isArray(o.vars) ? o.vars : []).filter(x => typeof x === 'string').map(x => x.slice(0, 80)) } : {}), ...(Object.hasOwn(Geo.IRR, String(o.irr)) ? { irr: o.irr } : {}),
-      ...(Number.isFinite(o.dir) && o.dir >= 0 && o.dir < 360 ? { dir: o.dir } : {}), ...(Geo.afmOk(String(o.afm)) ? { afm: String(o.afm) } : {}), ...(o.kaek ? { kaek: String(o.kaek).slice(0, 30) } : {}) };
+      ...(Number.isFinite(o.seen) && o.seen > 0 ? { seen: o.seen } : {}), ...(Number.isFinite(o.dir) && o.dir >= 0 && o.dir < 360 ? { dir: o.dir } : {}), ...(Geo.afmOk(String(o.afm)) ? { afm: String(o.afm) } : {}), ...(o.kaek ? { kaek: String(o.kaek).slice(0, 30) } : {}) };
   };
   const photo = p => p && idOk(p.id) && idOk(p.item) && Number.isFinite(p.at) && pt(p.q) && typeof p.file === 'string' && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(p.thumb) ? p : null;
   const same = o => JSON.stringify([o.type, o.name, o.pts]);
