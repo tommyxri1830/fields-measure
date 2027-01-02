@@ -73,7 +73,7 @@ const Geo = (() => {
       geometry: o.type === 'area' ? { type: 'Polygon', coordinates: [[...c, c[0]]] }
         : o.type === 'line' ? { type: 'LineString', coordinates: c } : { type: 'Point', coordinates: c[0] } };
   }) }, null, 1);
-  const toKML = items => '<?xml version="1.0" encoding="UTF-8"?>\n<kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>Στρέμμα</name>\n' + items.map(o => {
+  const toKML = items => '<?xml version="1.0" encoding="UTF-8"?>\n<kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>DMA</name>\n' + items.map(o => {
     const c = o.pts.map(q => q[1].toFixed(8) + ',' + q[0].toFixed(8) + ',0'), h = o.color.slice(1), k = h.slice(4) + h.slice(2, 4) + h.slice(0, 2);
     const g = o.type === 'area' ? `<Polygon><outerBoundaryIs><LinearRing><coordinates>${[...c, c[0]].join(' ')}</coordinates></LinearRing></outerBoundaryIs></Polygon>`
       : o.type === 'line' ? `<LineString><tessellate>1</tessellate><coordinates>${c.join(' ')}</coordinates></LineString>` : `<Point><coordinates>${c[0]}</coordinates></Point>`;

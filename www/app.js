@@ -338,7 +338,7 @@ const plain = s => s.toLocaleLowerCase('el').normalize('NFD').replace(/[\u0300-\
 const cropText = o => [o.crop && Geo.CROPS[o.crop] + (o.vars?.length ? ': ' + o.vars.join(', ') : ''), o.irr && Geo.IRR[o.irr]].filter(Boolean).join(' · ');
 const irrWords = { yes: ' ποτιστικό', no: ' ξηρικό' }; // όπως το λένε συνήθως, για την αναζήτηση
 const today = () => { const d = new Date(); return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map(x => String(x).padStart(2, '0')).join('-'); };
-const exportItems = (l, kind) => { const n = l.length === 1 ? fname(l[0].name) : `stremma-${today()}`; return kind === 'kml' ? exportFile(n + '.kml', KML, Geo.toKML(l)) : exportFile(n + '.geojson', GEOJSON, Geo.toGeoJSON(l)); };
+const exportItems = (l, kind) => { const n = l.length === 1 ? fname(l[0].name) : `dma-${today()}`; return kind === 'kml' ? exportFile(n + '.kml', KML, Geo.toKML(l)) : exportFile(n + '.geojson', GEOJSON, Geo.toGeoJSON(l)); };
 function list(picking = false) {
   const sum = items.filter(o => o.type === 'area').reduce((s, o) => s + Geo.area(o.pts), 0), sel = new Set();
   let shown = [];
@@ -389,6 +389,7 @@ $('bSet').onclick = function settings() {
     <h3>Χάρτης</h3>${chips('base', [['sat', 'Δορυφορικός'], ['osm', 'Δρόμοι']])}
     <h3>Αρχεία και αντίγραφο ασφαλείας</h3><div class="acts" style="margin:0"><button id="sImp" class="wide">Εισαγωγή KML ή GeoJSON</button><button id="sKml" ${off}>Όλα σε KML</button><button id="sGj" ${off}>Όλα σε GeoJSON</button></div>
     <p>Οι μετρήσεις μένουν μόνο στο κινητό σου. Αν σβήσεις την εφαρμογή, χάνονται, οπότε κράτα αντίγραφο GeoJSON.</p>
+    <h3>DMA</h3><p>DAOC Measurement App</p>
     <h3>Ακρίβεια</h3><p>Το GPS του κινητού έχει συνήθως απόκλιση λίγων μέτρων. Οι μετρήσεις είναι ενδεικτικές και δεν αντικαθιστούν τοπογραφικό διάγραμμα.</p>
     <h3>Κτηματολόγιο</h3><p>Τα όρια και τα ΚΑΕΚ είναι του λειτουργούντος Κτηματολογίου. Πηγή δεδομένων: Ν.Π.Δ.Δ. Ελληνικό Κτηματολόγιο. Είναι για ενημέρωση και δεν έχουν νομική ισχύ.</p>
     <h3>Πηγές ποικιλιών</h3><p>Ελληνικές αμπέλου: Εθνικός Κατάλογος (ΦΕΚ 1196/Β/2022, 2265/Β/2025). Ελληνικές ελιάς: Γεωπονικό Πανεπιστήμιο Αθηνών. Ξένες: τα ίδια ΦΕΚ, Διεθνές Συμβούλιο Ελαιοκομίας, Wikipedia (CC BY-SA 4.0), Wikidata.</p>`);
