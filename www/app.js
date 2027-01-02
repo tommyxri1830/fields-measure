@@ -205,15 +205,18 @@ $('bNew').onclick = () => {
 };
 function form(o) {
   const names = { area: 'Χωράφι', line: 'Απόσταση', point: 'Σημείο' }, def = o.name || `${names[o.type]} ${items.filter(x => x.type === o.type).length + 1}`;
+  const afms = [...new Set([...items].sort((a, b) => b.at - a.at).map(x => x.afm).filter(Boolean))].slice(0, 6); // για να μην ξαναγράφεται
   let color = o.color, crop = o.crop || null, irr = o.irr || null, vars = { olive: [], vine: [] }, foreign = false;
   if (crop) vars[crop] = [...(o.vars || [])];
   sheet(o.id ? 'Στοιχεία' : 'Αποθήκευση', `<label for="fN">Όνομα</label><input class="f" id="fN" maxlength="80" value="${esc(def)}">
+    <label for="fA">ΑΦΜ καλλιεργητή</label><input class="f" id="fA" inputmode="numeric" autocomplete="off" maxlength="14" placeholder="9 ψηφία" aria-describedby="fAe" value="${esc(o.afm || '')}"><p id="fAe" role="alert" hidden></p>
+    ${afms.length ? `<div class="chips" id="fAs">${afms.map(a => `<button data-afm="${a}">${a}</button>`).join('')}</div>` : ''}
     ${o.type === 'line' ? '' : `<label>Καλλιέργεια</label><div class="chips">${Object.entries(Geo.CROPS).map(([k, t]) => `<button data-crop="${k}">${t}</button>`).join('')}</div>
     <div id="vBox" hidden><label for="vq">Ποικιλία (μία ή περισσότερες)</label><div id="vSel" class="chips"></div>
       <input class="f" id="vq" type="search" autocomplete="off" placeholder="Γράψε για αναζήτηση" maxlength="60">
       <div class="chips" id="vTab"><button data-f="0">Ελληνικές</button><button data-f="1">Ξένες</button></div><div id="vList" tabindex="-1"></div></div>
     <label>Άρδευση</label><div class="chips">${Object.entries(Geo.IRR).map(([k, t]) => `<button data-irr="${k}" aria-pressed="${k === irr}">${t}</button>`).join('')}</div>`}
-    <label for="fT">Σημειώσεις (ιδιοκτήτης, ΚΑΕΚ)</label><textarea class="f" id="fT" rows="3">${esc(o.note)}</textarea>
+    <label for="fT">Σημειώσεις (όνομα καλλιεργητή, ΚΑΕΚ)</label><textarea class="f" id="fT" rows="3">${esc(o.note)}</textarea>
     <label>Χρώμα</label><div class="chips cols">${COLORS.map((c, i) => `<button data-c="${c}" style="background-color:${c}" aria-label="Χρώμα ${i + 1}" aria-pressed="${c === color}"></button>`).join('')}</div>
     <div class="acts"><button class="main wide" id="fS">Αποθήκευση</button></div>`);
   each('[data-c]', (d, b) => { color = d.c; $('sheet').querySelectorAll('[data-c]').forEach(x => x.setAttribute('aria-pressed', x === b)); });
@@ -240,8 +243,16 @@ function form(o) {
     $('vq').oninput = () => drawVars(true);
     drawVars();
   }
+  const markAfm = () => { $('fAe').hidden = true; $('sheet').querySelectorAll('[data-afm]').forEach(b => b.setAttribute('aria-pressed', b.dataset.afm === $('fA').value)); };
+  each('[data-afm]', d => { $('fA').value = $('fA').value === d.afm ? '' : d.afm; markAfm(); });
+  $('fA').oninput = markAfm; markAfm();
   $('fS').onclick = () => {
-    const n = { ...o, id: o.id || Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name: $('fN').value.trim() || def, note: $('fT').value.trim(), crop, vars: crop ? vars[crop] : [], irr, color, at: o.at || Date.now() };
+    const afm = $('fA').value.replace(/[\s.-]/g, '');
+    if (afm && !Geo.afmOk(afm)) {
+      $('fAe').textContent = /^\d{9}$/.test(afm) ? 'Αυτό το ΑΦΜ δεν είναι έγκυρο. Έλεγξε τα ψηφία.' : 'Το ΑΦΜ έχει 9 ψηφία.'; $('fAe').hidden = false;
+      $('fA').focus(); return $('fA').scrollIntoView({ block: 'center' });
+    }
+    const n = { ...o, id: o.id || Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name: $('fN').value.trim() || def, note: $('fT').value.trim(), afm: afm || null, crop, vars: crop ? vars[crop] : [], irr, color, at: o.at || Date.now() };
     const before = items; items = o.id ? items.map(x => x.id === o.id ? n : x) : [...items, n];
     if (!saveItems()) { items = before; return; }
     if (M) stop(); else drawSaved();
@@ -253,7 +264,7 @@ function detail(id) {
   const a = Geo.area(o.pts), r = (k, v, c = '') => `<tr class="${c}"><td>${k}</td><td>${v}</td></tr>`;
   const rows = o.type === 'area' ? [cfg.unit, ...Object.keys(UNITS).filter(u => u !== cfg.unit)].map((u, i) => r(i ? UNITS[u][0][0].toUpperCase() + UNITS[u][0].slice(1) : 'Εμβαδόν', fArea(a, u).join(' '), i ? '' : 'top')).join('') + r('Περίμετρος', fLen(Geo.length(o.pts, true)))
     : o.type === 'line' ? r('Απόσταση', fLen(Geo.length(o.pts)), 'top') : r('Συντεταγμένες', fPt(o.pts[0]));
-  sheet(o.name, `<table class="vals">${rows}${o.crop ? r('Καλλιέργεια', Geo.CROPS[o.crop]) : ''}${o.vars?.length ? r(o.vars.length > 1 ? 'Ποικιλίες' : 'Ποικιλία', esc(o.vars.join(', '))) : ''}${o.irr ? r('Άρδευση', Geo.IRR[o.irr]) : ''}${o.dir != null ? r('Προσανατολισμός', dirText(o.dir)) : ''}${r('Ημερομηνία', new Date(o.at).toLocaleDateString('el-GR'))}</table>${o.note ? `<h3>Σημειώσεις</h3><p style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(o.note)}</p>` : ''}
+  sheet(o.name, `<table class="vals">${rows}${o.afm ? r('ΑΦΜ καλλιεργητή', esc(o.afm)) : ''}${o.crop ? r('Καλλιέργεια', Geo.CROPS[o.crop]) : ''}${o.vars?.length ? r(o.vars.length > 1 ? 'Ποικιλίες' : 'Ποικιλία', esc(o.vars.join(', '))) : ''}${o.irr ? r('Άρδευση', Geo.IRR[o.irr]) : ''}${o.dir != null ? r('Προσανατολισμός', dirText(o.dir)) : ''}${r('Ημερομηνία', new Date(o.at).toLocaleDateString('el-GR'))}</table>${o.note ? `<h3>Σημειώσεις</h3><p style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(o.note)}</p>` : ''}
     ${native ? '' : '<div id="dPhotos" class="photos"></div>'}<div class="acts">${native ? '' : `<button id="dCam" class="wide">${ic(I.cam)}Βγάλε φωτογραφία</button><button id="dLib" class="wide">Από τις Φωτογραφίες</button>`}${o.type === 'line' ? '' : `<button id="dDir" class="wide">${ic(I.compass)}${o.dir != null ? 'Πυξίδα: νέα μέτρηση' : 'Πυξίδα: προσανατολισμός'}</button>`}<button id="dShow">Στον χάρτη</button><button id="dShape">Αλλαγή σχήματος</button><button id="dInfo">Στοιχεία και ποικιλία</button><button id="dNav">Οδηγίες</button>
     <button id="dKml">Αρχείο KML</button><button id="dGj">Αρχείο GeoJSON</button><button id="dText" class="wide">Κοινοποίηση</button><button id="dDel" class="red wide">Διαγραφή</button></div>`);
   $('dShow').onclick = () => { closeSheet(); fit(o.pts); };
@@ -317,7 +328,7 @@ function list(picking = false) {
   let shown = [];
   sheet(picking ? 'Επιλογή για εξαγωγή' : 'Τα χωράφια μου', items.length ? `${picking ? '' : `<p>Σύνολο έκτασης: <b>${fArea(sum).join(' ')}</b></p>`}
     <div class="acts" style="margin:0 0 10px">${picking ? '<button id="lAll">Όλα</button><button id="lBack">Πίσω στη λίστα</button>' : '<button id="lPick" class="wide">Επιλογή για εξαγωγή</button>'}</div>
-    ${items.length > 6 ? '<input class="f" id="lq" type="search" placeholder="Αναζήτηση: όνομα, ποικιλία, σημειώσεις" aria-label="Αναζήτηση">' : ''}<div id="lst"></div>
+    ${items.length > 6 ? '<input class="f" id="lq" type="search" placeholder="Αναζήτηση: όνομα, ΑΦΜ, ποικιλία" aria-label="Αναζήτηση">' : ''}<div id="lst"></div>
     ${picking ? '<div id="lbar"><p id="lsum" aria-live="polite"></p><div class="row"><button id="lKml">Αρχείο KML</button><button id="lGj" class="main">Αρχείο GeoJSON</button></div></div>' : ''}`
     : '<p>Δεν έχεις αποθηκεύσει τίποτα ακόμη. Πάτησε «Νέα μέτρηση» για να ξεκινήσεις, ή φέρε αρχείο KML από τις Ρυθμίσεις.</p>');
   if (!items.length) return;
@@ -326,11 +337,20 @@ function list(picking = false) {
     const l = items.filter(o => sel.has(o.id)), a = l.filter(o => o.type === 'area').reduce((s, o) => s + Geo.area(o.pts), 0);
     $('lsum').textContent = l.length ? `Επιλεγμένα: ${l.length}${a ? ` (${fArea(a).join(' ')})` : ''}` : 'Πάτησε όσα θέλεις να μπουν στο αρχείο.';
     $('lKml').disabled = $('lGj').disabled = !l.length;
+    $('lst').querySelectorAll('[data-g]').forEach(b => { const g = shown.filter(o => (o.afm || '') === b.dataset.g); b.setAttribute('aria-checked', g.every(o => sel.has(o.id)) ? 'true' : g.some(o => sel.has(o.id)) ? 'mixed' : 'false'); });
     $('lAll').textContent = shown.length && shown.every(o => sel.has(o.id)) ? 'Κανένα' : 'Όλα'; $('lAll').disabled = !shown.length;
   };
   const fill = q => {
-    shown = [...items].sort((a, b) => b.at - a.at).filter(o => plain(o.name + ' ' + o.note + ' ' + cropText(o) + (irrWords[o.irr] || '') + (o.dir != null ? ' ' + dirText(o.dir) : '')).includes(plain(q)));
-    $('lst').innerHTML = shown.map(o => `<button class="item" ${picking ? 'role="checkbox" aria-checked="false"' : ''} data-id="${esc(o.id)}">${picking ? `<em>${ic('<path d="m5 12 5 5 9-10"/>')}</em>` : ''}<i style="background:${esc(o.color)};box-shadow:0 0 0 1px #0003"></i><span>${esc(o.name)}<small>${esc(cropText(o) || new Date(o.at).toLocaleDateString('el-GR'))}</small></span><strong>${main(o)}</strong></button>`).join('') || '<p>Κανένα αποτέλεσμα.</p>';
+    shown = [...items].sort((a, b) => b.at - a.at).filter(o => plain(o.name + ' ' + o.note + ' ' + (o.afm || '') + ' ' + cropText(o) + (irrWords[o.irr] || '') + (o.dir != null ? ' ' + dirText(o.dir) : '')).includes(plain(q)));
+    // ομάδες ανά ΑΦΜ: πρώτα όποια έχει την πιο πρόσφατη μέτρηση, τελευταία όσα δεν έχουν ΑΦΜ
+    const keys = [...new Set(shown.map(o => o.afm || ''))].sort((a, b) => !a - !b), tick = `<em>${ic('<path d="m5 12 5 5 9-10"/>')}</em>`;
+    const head = k => {
+      const g = shown.filter(o => (o.afm || '') === k), a = g.filter(o => o.type === 'area').reduce((s, o) => s + Geo.area(o.pts), 0), t = picking ? 'button' : 'div';
+      return `<${t} class="item grp" ${picking ? `role="checkbox" data-g="${esc(k)}"` : ''}>${picking ? tick : ''}<span>${k ? 'ΑΦΜ ' + esc(k) : 'Χωρίς ΑΦΜ'}<small>${g.length === 1 ? '1 μέτρηση' : g.length + ' μετρήσεις'}</small></span>${a ? `<strong>${fArea(a).join(' ')}</strong>` : ''}</${t}>`;
+    };
+    const row = o => `<button class="item" ${picking ? 'role="checkbox" aria-checked="false"' : ''} data-id="${esc(o.id)}">${picking ? tick : ''}<i style="background:${esc(o.color)};box-shadow:0 0 0 1px #0003"></i><span>${esc(o.name)}<small>${esc(cropText(o) || new Date(o.at).toLocaleDateString('el-GR'))}</small></span><strong>${main(o)}</strong></button>`;
+    $('lst').innerHTML = keys.map(k => (items.some(o => o.afm) ? head(k) : '') + shown.filter(o => (o.afm || '') === k).map(row).join('')).join('') || '<p>Κανένα αποτέλεσμα.</p>';
+    each('[data-g]', d => { const g = shown.filter(o => (o.afm || '') === d.g), all = g.every(o => sel.has(o.id)); g.forEach(o => all ? sel.delete(o.id) : sel.add(o.id)); mark(); });
     each('[data-id]', d => {
       if (picking) { if (!sel.delete(d.id)) sel.add(d.id); return mark(); }
       const o = items.find(x => x.id === d.id); fit(o.pts); detail(o.id);
