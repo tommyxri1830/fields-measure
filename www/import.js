@@ -14,18 +14,19 @@ const Import = (() => {
     name: ['Όνομα', 'name ονομα ονομασια fieldname parcelname ονομαχωραφιου ονομααγροτεμαχιου τιτλοσ title label τοπωνυμιο τοποθεσια', s => s.slice(0, 80)],
     kaek: ['ΚΑΕΚ', 'kaek καεκ nationalcadastralreference', s => { const k = s.split('/')[0].replace(/\s/g, ''); return /^\d{10,11}$/.test(k) ? k.padStart(12, '0') : /^[\dA-ZΑ-Ω]{5,20}$/i.test(k) && /\d/.test(k) ? k : undefined; }],
     afm: ['ΑΦΜ καλλιεργητή', 'afm αφμ vat tin', s => { const a = s.replace(/^EL/i, '').replace(/[\s.-]/g, '').padStart(9, '0'); return Geo.afmOk(a) ? a : undefined; }],
+    carto: ['Χαρτογραφικός κωδικός', 'cartographiccode χαρτογραφικοσ χαρτογραφικο χαρτογραφικου χαρτοκωδικοσ xartografikos xartografiko chartografikos ιλοτ ilot', s => /\d/.test(s) ? s.slice(0, 40) : undefined],
     crop: ['Καλλιέργεια', 'crop καλλιεργεια καλλιεργειεσ ειδοσκαλλιεργειασ kalliergeia croptype', s => { const k = plain(s); return /(^|[^a-zα-ω])(ελια|ελιεσ|ελιων|ελαιω|ελαιοδ|ελαιοποι|olive|olea|elia|elies)/.test(k) ? 'olive' : /(^|[^a-zα-ω])(αμπελ(?!οφασ)|οιναμπελ|σταφυλ|σταφιδ|vine|grape|vitis|ampel)/.test(k) ? 'vine' : undefined; }, v => Geo.CROPS[v]],
     variety: ['Ποικιλία', 'variety ποικιλια ποικιλιεσ cultivar poikilia', s => { const l = (variety(s) ? [s] : s.split(s.includes(';') ? ';' : /[,|+]|\s\/\s/)).map(x => x.trim().slice(0, 80)).filter(Boolean).map(x => { const e = variety(x); return e?.n || e?.alt || x; /* συνώνυμο δύο ποικιλιών: μένει όπως γράφτηκε */ }); return l.length ? [...new Set(l)] : undefined; }, v => v.join(', ')],
     irrigation: ['Άρδευση', 'irrigation αρδευση irrigated αρδευομενο ποτιστικο ardefsi', s => { const k = key(s); return /^(μη|οχι|ξηρ|no$|non|not|false|rainfed|dry|0$)/.test(k) ? 'no' : /^(αρδευ|ποτιστ|ναι|yes|y$|true|irrigat|σταγδην|drip|sprinkler|1$)/.test(k) ? 'yes' : undefined; }, v => Geo.IRR[v]],
     orientation: ['Προσανατολισμός', 'orientation προσανατολισμοσ aspect εκθεση', s => { const n = Number(s.replace(',', '.').replace(/°$/, '')); if (Number.isFinite(n)) return n >= 0 && n <= 360 ? Math.round(n) % 360 : undefined; const k = key(s); return (Object.hasOwn(SHORT, k) ? SHORT[k] : null) ?? DIR.find(d => d[0].test(k))?.[1]; }, v => dirText(v)],
     note: ['Σημειώσεις', 'note notes σημειωσεισ σημειωση παρατηρησεισ description περιγραφη comments comment remarks σχολια', s => s]
   };
-  const OWN = new Set([...Object.keys(T), 'description', 'color', 'at', 'visited']);
+  const OWN = new Set([...Object.keys(T), 'description', 'color', 'at', 'visited', 'cartographic_code']);
   const SYSTEM = /^(visited|objectid|fid|ogcfid|gid|globalid|shape(area|leng(th)?)?|color|at|style(url|hash)?|stroke(width|opacity)?|fill(opacity)?|tessellate|extrude|visibility|altitudemode|draworder|icon)$/;
   // Πρόταση: ίδιο όνομα, μετά όνομα που το περιέχει (ΑΦΜ_ΠΑΡΑΓΩΓΟΥ), μετά κομμένο όνομα shapefile (Καλλιεργει)
   const guess = (fields, raws) => {
     const map = {}, used = new Set(), fits = (id, f) => raws.some(p => { const s = text(p[f]); return s && T[id][2](s) !== undefined; });
-    const order = ['kaek', 'afm', 'crop', 'variety', 'irrigation', 'orientation', 'note', 'name'];
+    const order = ['kaek', 'afm', 'carto', 'crop', 'variety', 'irrigation', 'orientation', 'note', 'name'];
     const tests = [(k, a) => k === a, (k, a) => a.length > 2 && k.includes(a), (k, a) => k.length > 4 && a.startsWith(k)];
     for (const t of tests) for (const id of order) if (!map[id] && (id !== 'name' || t === tests[0])) { const f = T[id][1].split(' ').map(a => fields.find(f => !used.has(f) && t(key(f), a) && fits(id, f))).find(Boolean); if (f) { map[id] = f; used.add(f); } }
     return map;
@@ -42,7 +43,7 @@ const Import = (() => {
       if (rest) for (const f in p) { const s = text(p[f]); if (s && !skip.has(f) && !SYSTEM.test(key(f))) notes.push(`${f}: ${s}`); }
       out.push({ type: o.type, pts: o.pts, at: o.at, color: o.color || COLORS[0], id: newId(i),
         name: v.name || (v.kaek ? Kaek.name(v.kaek, null, [...items, ...out]) : `Εισαγωγή ${i + 1}`), note: [v.note, ...notes].filter(Boolean).join('\n').slice(0, 4000),
-        ...(o.seen ? { seen: o.seen } : {}), ...(v.kaek ? { kaek: v.kaek } : {}), ...(v.afm ? { afm: v.afm } : {}), ...(v.crop ? { crop: v.crop, vars: v.variety || [] } : {}), ...(v.irrigation ? { irr: v.irrigation } : {}), ...(v.orientation != null ? { dir: v.orientation } : {}) });
+        ...(o.seen ? { seen: o.seen } : {}), ...(v.kaek ? { kaek: v.kaek } : {}), ...(v.afm ? { afm: v.afm } : {}), ...(v.carto ? { carto: v.carto } : {}), ...(v.crop ? { crop: v.crop, vars: v.variety || [] } : {}), ...(v.irrigation ? { irr: v.irrigation } : {}), ...(v.orientation != null ? { dir: v.orientation } : {}) });
     });
     return out;
   };
