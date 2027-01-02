@@ -1,5 +1,5 @@
 'use strict';
-const $ = id => document.getElementById(id), esc = Geo.esc, native = window.Android;
+const $ = id => document.getElementById(id), esc = Geo.esc, native = window.Android, ios = /iP(hone|ad|od)/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1), android = !native && /Android/.test(navigator.userAgent);
 const ic = (d, t = '') => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>${t}`;
 const I = {
   layers: '<path d="m12 3 9 5-9 5-9-5zM3 13l9 5 9-5"/>', me: '<circle cx="12" cy="12" r="6"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/>',
@@ -48,6 +48,12 @@ map.on('moveend', () => { const c = map.getCenter(); cfg.view = [[c.lat, c.lng],
 const saved = L.layerGroup().addTo(map), draft = L.layerGroup().addTo(map), handles = L.layerGroup().addTo(map);
 const icon = (cls, size, html = '') => L.divIcon({ className: cls, iconSize: [size, size], html });
 const fit = pts => { if (pts.length === 1) map.setView(pts[0], Math.max(map.getZoom(), 17)); else map.fitBounds(pts, { paddingTopLeft: [40, 120], paddingBottomRight: [60, 200], maxZoom: 19 }); };
+/* ---------- εγκατάσταση (Android) ---------- */
+function showInstall() { $('iBar').hidden = !installer || !!cfg.noInstall || !!M; }
+async function install() {
+  const e = installer; if (!e) return; installer = null; showInstall(); closeSheet(); e.prompt();
+  if ((await e.userChoice).outcome === 'accepted') toast('Η εφαρμογή DMA μπαίνει στην αρχική οθόνη. Από εδώ και πέρα άνοιγέ την από εκεί.');
+}
 // Φίλτρο, κοινό για χάρτη και λίστα: πρώτα ΑΦΜ, μετά καλλιέργεια μέσα σε αυτά τα ΑΦΜ, μετά επίσκεψη. Κενή λίστα = όλα, '' = χωρίς τιμή.
 const Filter = (() => {
   let peek = null; // χωράφι που άνοιξε από τη λίστα φαίνεται, ακόμη κι αν το κρύβει το φίλτρο
@@ -63,7 +69,7 @@ const Filter = (() => {
   const setSee = v => { cfg.fSee = v; peek = null; saveCfg(); drawSaved(); };
   const bar = () => {
     cur = state(); const on = items.length > 0 && (cur.afm.length + cur.crop.length > 0 || cur.see !== 'all'), b = $('fBar'); cur.ids = new Set(cur.out.map(o => o.id));
-    $('bFilter').classList.toggle('on', on); $('bFilter').setAttribute('aria-pressed', on); b.hidden = !on || !!M;
+    $('bFilter').classList.toggle('on', on); $('bFilter').setAttribute('aria-pressed', on); b.hidden = !on || !!M; showInstall();
     if (on) b.innerHTML = `<span><b>Στον χάρτη ${cur.out.length} από ${items.length}</b><small>${esc(label(cur))}</small></span><i>Όλα</i>`;
   };
   const shows = o => cur.ids.has(o.id) || o.id === peek;
@@ -391,11 +397,11 @@ function compass(o) {
   const listen = () => {
     if (!open) return;
     addEventListener('deviceorientationabsolute', read); addEventListener('deviceorientation', read);
-    timer = setTimeout(() => say('Δεν βρέθηκε πυξίδα σε αυτή τη συσκευή.'), 4000);
+    timer = setTimeout(() => say('Δεν βρέθηκε πυξίδα σε αυτή τη συσκευή.' + (android ? ' Αν έχει, δώσε στον Chrome άδεια για τους αισθητήρες κίνησης.' : '')), 4000);
   };
-  const ask = window.DeviceOrientationEvent?.requestPermission; // μόνο στο iPhone, και μόνο μετά από πάτημα
+  const ask = window.DeviceOrientationEvent?.requestPermission; // iPhone και νεότεροι Chrome, μόνο μετά από πάτημα
   if (!ask) return listen();
-  ask.call(DeviceOrientationEvent).then(s => s === 'granted' ? listen() : Promise.reject()).catch(() => say('Δεν δόθηκε άδεια για την πυξίδα. Κλείσε τελείως την εφαρμογή, άνοιξέ την ξανά και πάτα «Να επιτρέπεται».'));
+  ask.call(DeviceOrientationEvent).then(s => s === 'granted' ? listen() : Promise.reject()).catch(() => !ios ? listen() : say('Δεν δόθηκε άδεια για την πυξίδα. Κλείσε τελείως την εφαρμογή, άνοιξέ την ξανά και πάτα «Να επιτρέπεται».'));
 }
 const plain = s => s.toLocaleLowerCase('el').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ς/g, 'σ').replace(/ı/g, 'i');
 const cropText = o => [o.crop && Geo.CROPS[o.crop] + (o.vars?.length ? ': ' + o.vars.join(', ') : ''), o.irr && Geo.IRR[o.irr]].filter(Boolean).join(' · ');
@@ -491,7 +497,7 @@ $('bList').onclick = () => list();
 $('bSet').onclick = function settings() {
   const chips = (k, l) => `<div class="chips">${l.map(([v, t]) => `<button data-k="${k}" data-v="${v}" aria-pressed="${cfg[k] === v}">${t}</button>`).join('')}</div>`;
   const off = items.length ? '' : 'disabled';
-  sheet('Ρυθμίσεις', `<h3>Μονάδα εμβαδού</h3>${chips('unit', Object.entries(UNITS).map(([k, u]) => [k, u[0][0].toUpperCase() + u[0].slice(1)]))}
+  sheet('Ρυθμίσεις', `${installer ? '<button id="sIns" class="main" style="width:100%">Εγκατάσταση στο κινητό</button>' : ''}<h3>Μονάδα εμβαδού</h3>${chips('unit', Object.entries(UNITS).map(([k, u]) => [k, u[0][0].toUpperCase() + u[0].slice(1)]))}
     <h3>Εμφάνιση</h3>${chips('theme', [['dark', 'Σκούρο'], ['light', 'Ανοιχτό'], ['auto', 'Όπως το κινητό']])}
     <h3>Χάρτης</h3>${chips('base', [['sat', 'Δορυφορικός'], ['osm', 'Δρόμοι']])}
     <h3>Αρχεία και αντίγραφο ασφαλείας</h3><div class="acts" style="margin:0">${native ? '' : `<button id="sBak" class="main wide" ${off}>Πλήρες αντίγραφο με φωτογραφίες</button>`}<button id="sImp" class="wide">Εισαγωγή ή επαναφορά από αρχείο</button><button id="sKml" ${off}>Όλα σε KML</button><button id="sGj" ${off}>Όλα σε GeoJSON</button>${native ? '' : `<button id="sXl" class="wide" ${off}>Όλα σε Excel, ανά ΑΦΜ</button>`}</div>
@@ -502,6 +508,7 @@ $('bSet').onclick = function settings() {
     <h3>Πηγές ποικιλιών</h3><p>Ελληνικές αμπέλου: Εθνικός Κατάλογος (ΦΕΚ 1196/Β/2022, 2265/Β/2025). Ελληνικές ελιάς: Γεωπονικό Πανεπιστήμιο Αθηνών. Ξένες: τα ίδια ΦΕΚ, Διεθνές Συμβούλιο Ελαιοκομίας, Wikipedia (CC BY-SA 4.0), Wikidata.</p>`);
   each('[data-k]', d => { if (d.k === 'base') { setBase(d.v); Kaek.draw(); } else if (d.k === 'theme') { cfg.theme = d.v; saveCfg(); setTheme(); Kaek.draw(); } else { cfg.unit = d.v; saveCfg(); drawSaved(); } settings(); });
   if ($('sBak')) $('sBak').onclick = Backup.make;
+  if ($('sIns')) $('sIns').onclick = install;
   $('sImp').onclick = () => $('file').click();
   $('sKml').onclick = () => exportItems(items, 'kml');
   if ($('sXl')) $('sXl').onclick = () => Excel.open(items);
@@ -533,6 +540,7 @@ const KML = 'application/vnd.google-earth.kml+xml', GEOJSON = 'application/geo+j
 function saveFile(name, mime, text) {
   if (native) return native.saveFile(name, mime, text);
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: mime })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  if (android) toast(`Αποθηκεύτηκε στις Λήψεις: ${name}`);
 }
 const shareFile = async (n, m, t) => {
   if (native) return native.shareFile(n, m, t);
@@ -567,6 +575,13 @@ window.onBack = () => { // true: το χειρίστηκε η σελίδα
   if (!$('sheet').hidden) closeSheet(); else if (!$('results').hidden) $('results').hidden = true; else if (M) cancel(); else return false;
   return true;
 };
+// Κουμπί «Πίσω» του Android: κλείνει ό,τι είναι ανοιχτό αντί να βγαίνει από την εφαρμογή. Ο φύλακας μπαίνει με άγγιγμα, αλλιώς ο Chrome τον αγνοεί.
+if (android) {
+  let armed = false; const arm = () => { if (!armed) { armed = true; history.pushState({ dma: 1 }, ''); } };
+  addEventListener('click', arm, true);
+  addEventListener('popstate', () => { armed = false; if (window.onBack()) arm(); else toast('Πάτα ξανά «Πίσω» για έξοδο.'); });
+}
+$('iBar').onclick = e => { if (e.target.closest('i')) { cfg.noInstall = true; saveCfg(); showInstall(); } else install(); };
 $('bLayer').onclick = () => { setBase(cfg.base === 'sat' ? 'osm' : 'sat'); Kaek.draw(); };
 matchMedia('(prefers-color-scheme:dark)').addEventListener('change', () => { setTheme(); Kaek.draw(); });
 $('bFilter').onclick = () => Filter.open(); $('fBar').onclick = e => e.target.closest('i') ? Filter.clear() : Filter.open();

@@ -6,13 +6,16 @@
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="DMA">
 <link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="dma.png"><link rel="apple-touch-icon" href="dma.png">
 <script>// πριν ζωγραφιστεί η σελίδα, για να μην αναβοσβήνει
-function setTheme(){let t;try{t=JSON.parse(localStorage.getItem('cfg')).theme}catch{}const d=t==='light'?0:t==='auto'?matchMedia('(prefers-color-scheme:dark)').matches:1;document.documentElement.dataset.theme=d?'dark':'light'}setTheme();</script>
+function setTheme(){let t;try{t=JSON.parse(localStorage.getItem('cfg')).theme}catch{}const d=t==='light'?0:t==='auto'?matchMedia('(prefers-color-scheme:dark)').matches:1;document.documentElement.dataset.theme=d?'dark':'light'}setTheme();
+// Android: ο Chrome δίνει εδώ τη δυνατότητα εγκατάστασης, πριν φορτώσει η εφαρμογή
+let installer=null;addEventListener('beforeinstallprompt',e=>{e.preventDefault();installer=e;window.showInstall?.()});</script>
 <link rel="stylesheet" href="lib/leaflet.css"><link rel="stylesheet" href="app.css"></head>
 <body>
 <div id="map"></div>
 <header id="top">
   <form id="search"><input id="q" type="search" enterkeyhint="search" autocomplete="off" placeholder="Χωριό ή συντεταγμένες" aria-label="Αναζήτηση τοποθεσίας"><button id="go">Εύρεση</button></form>
-  <button id="fBar" hidden></button>
+  <button id="fBar" class="fbar" hidden></button>
+  <button id="iBar" class="fbar" hidden><span><b>Εγκατάσταση στο κινητό</b><small>Ανοίγει σαν εφαρμογή, και χωρίς ίντερνετ</small></span><i aria-label="Όχι τώρα">✕</i></button>
   <div id="results" hidden></div>
   <div id="read" hidden aria-live="polite"><div id="big"></div><div id="sub"></div><div id="warn" hidden></div></div>
 </header>

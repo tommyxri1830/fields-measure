@@ -50,7 +50,7 @@ const Backup = (() => {
   };
 
   async function make() {
-    sheet('Πλήρες αντίγραφο', '<p id="kWait" role="status">Μαζεύω τα χωράφια και τις φωτογραφίες…</p><div class="acts"><button id="kSave" class="main wide" hidden>Αποθήκευση αντιγράφου</button></div><p id="kTip" hidden>Διάλεξε «Αποθήκευση στα Αρχεία». Το αντίγραφο γράφει και τα ΑΦΜ χωρίς κωδικό, γι’ αυτό φύλαξέ το σε μέρος που βλέπεις μόνο εσύ.</p>');
+    sheet('Πλήρες αντίγραφο', '<p id="kWait" role="status">Μαζεύω τα χωράφια και τις φωτογραφίες…</p><div class="acts"><button id="kSave" class="main wide" hidden>Αποθήκευση αντιγράφου</button></div><p id="kTip" hidden>' + (ios ? 'Διάλεξε «Αποθήκευση στα Αρχεία».' : 'Κράτα ένα αντίγραφο και έξω από το κινητό, π.χ. στο Google Drive.') + ' Το αντίγραφο γράφει και τα ΑΦΜ χωρίς κωδικό, γι’ αυτό φύλαξέ το σε μέρος που βλέπεις μόνο εσύ.</p>');
     const wait = $('kWait'), here = () => wait.isConnected && !$('sheet').hidden;
     try {
       const now = Date.now(), list = [...items], names = new Map(list.map(o => [o.id, o.name])), te = new TextEncoder();
