@@ -89,3 +89,4 @@ body.measuring #toast{bottom:calc(150px + var(--b))}body.gps #toast{bottom:calc(
 #fBar{width:100%;margin-top:6px;background:var(--card);box-shadow:0 2px 10px #0005;justify-content:space-between;text-align:left;padding:4px 4px 4px 14px;font-weight:400}#fBar span{min-width:0;flex:1}#fBar b,#fBar small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#fBar small{color:var(--mute);font-size:13px}#fBar i{font-style:normal;font-weight:700;background:var(--soft);border-radius:10px;padding:10px 14px;flex:none}
 body.measuring #bFilter{display:none}
 #lFr{margin-bottom:10px}#lFil{justify-content:flex-start;min-width:0}#lFil span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#lFil.on{background:var(--ink);color:var(--card)}#lFx{flex:none}
+#lDel{width:100%;margin-top:8px}

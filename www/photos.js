@@ -134,7 +134,8 @@ const Photos = (() => {
     };
   }
   // Οι φωτογραφίες σβησμένου χωραφιού φεύγουν στο επόμενο άνοιγμα, ώστε να δουλεύει η «Αναίρεση»
-  const trash = id => store('trash', [...load('trash', []), id]), untrash = id => store('trash', load('trash', []).filter(x => x !== id));
+  const trash = (...ids) => store('trash', [...load('trash', []), ...ids]), untrash = (...ids) => store('trash', load('trash', []).filter(x => !ids.includes(x)));
+  const count = async ids => { const s = new Set(ids); return (await op('readonly', p => p.index('item').getAll())).filter(p => s.has(p.item)).length; };
   const purge = async () => {
     const l = load('trash', []).filter(id => !items.some(i => i.id === id)); if (!l.length) return;
     try {
@@ -142,5 +143,5 @@ const Photos = (() => {
       store('trash', []);
     } catch {}
   };
-  return { op, take, fromLibrary, show, trash, untrash, purge };
+  return { op, take, fromLibrary, show, trash, untrash, count, purge };
 })();

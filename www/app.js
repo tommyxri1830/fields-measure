@@ -402,21 +402,40 @@ const cropText = o => [o.crop && Geo.CROPS[o.crop] + (o.vars?.length ? ': ' + o.
 const irrWords = { yes: ' ποτιστικό', no: ' ξηρικό' }; // όπως το λένε συνήθως, για την αναζήτηση
 const today = () => { const d = new Date(); return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map(x => String(x).padStart(2, '0')).join('-'); };
 const exportItems = (l, kind) => { const n = l.length === 1 ? fname(l[0].name) : `dma-${today()}`; return kind === 'kml' ? exportFile(n + '.kml', KML, Geo.toKML(l)) : exportFile(n + '.geojson', GEOJSON, Geo.toGeoJSON(l)); };
+// Μαζική διαγραφή, με επιβεβαίωση και αναίρεση. back: επιστροφή στην επιλογή
+function removeMany(sel, back) {
+  const gone = items.filter(o => sel.has(o.id)), ids = gone.map(o => o.id), shown = new Set(Filter.state().out.map(o => o.id)), hidden = gone.filter(o => !shown.has(o.id)).length, a = gone.filter(o => o.type === 'area').reduce((s, o) => s + Geo.area(o.pts), 0), n = ids.length;
+  if (!n) return;
+  sheet(n === 1 ? 'Διαγραφή 1 χωραφιού;' : `Διαγραφή ${n} χωραφιών;`, `<p>${esc(gone.slice(0, 5).map(o => o.name).join(', '))}${n > 5 ? ` και άλλα ${n - 5}` : ''}${a ? ` (${fArea(a).join(' ')})` : ''}</p>
+    ${hidden ? `<p class="hint bad">Από αυτά, ${hidden} δεν φαίνονται τώρα στη λίστα, γιατί τα κρύβει το φίλτρο.</p>` : ''}<p id="rPh"></p>
+    <div class="acts">${native ? '' : '<button id="rBak" class="wide">Πάρε πρώτα πλήρες αντίγραφο</button>'}<button id="rNo">Άκυρο</button><button id="rYes" class="red">Διαγραφή</button></div>`);
+  if (!native) Photos.count(ids).then(c => { if (c && $('rPh')) $('rPh').textContent = c === 1 ? 'Μαζί διαγράφεται και 1 φωτογραφία.' : `Μαζί διαγράφονται και ${c} φωτογραφίες.`; }).catch(() => {});
+  if ($('rBak')) $('rBak').onclick = Backup.make;
+  $('rNo').onclick = back;
+  $('rYes').onclick = () => {
+    const before = items; items = items.filter(o => !sel.has(o.id)); if (!saveItems()) { items = before; return; }
+    Photos.trash(...ids); closeSheet(); drawSaved();
+    toast(n === 1 ? 'Διαγράφηκε 1 χωράφι.' : `Διαγράφηκαν ${n} χωράφια.`, () => {
+      const now = items, back = gone.filter(o => !now.some(x => x.id === o.id)); items = [...now, ...back]; if (!saveItems()) { items = now; return; }
+      Photos.untrash(...ids); drawSaved();
+    }, 15000);
+  };
+}
 function list(picking = false, sel = new Set()) {
   let shown = [];
-  sheet(picking ? 'Επιλογή για εξαγωγή' : 'Τα χωράφια μου', items.length ? `${picking ? '' : `<p>Σύνολο έκτασης: <b id="lTot"></b></p>`}
-    <div class="acts" style="margin:0 0 10px">${picking ? '<button id="lAll">Όλα</button><button id="lBack">Πίσω στη λίστα</button>' : '<button id="lPick" class="wide">Επιλογή για εξαγωγή</button>'}</div>
+  sheet(picking ? 'Επιλογή χωραφιών' : 'Τα χωράφια μου', items.length ? `${picking ? '' : `<p>Σύνολο έκτασης: <b id="lTot"></b></p>`}
+    <div class="acts" style="margin:0 0 10px">${picking ? '<button id="lAll">Όλα</button><button id="lBack">Πίσω στη λίστα</button>' : '<button id="lPick" class="wide">Επιλογή για εξαγωγή ή διαγραφή</button>'}</div>
     <div class="row" id="lFr"><button id="lFil"></button><button id="lFx" aria-label="Καθάρισμα φίλτρου">${ic(I.x)}</button></div>
     <div class="chips" id="lSee">${['all', 'todo', 'seen'].map(k => `<button data-see="${k}"></button>`).join('')}</div>${picking ? '' : '<div class="chips" id="lMore"><button id="lNear">Πρώτα τα κοντινά</button><button id="lNew">Νέος γύρος</button></div>'}
     ${items.length > 6 ? '<input class="f" id="lq" type="search" placeholder="Αναζήτηση: όνομα, ΑΦΜ, κωδικός, ποικιλία" aria-label="Αναζήτηση">' : ''}<div id="lst"></div>
-    ${picking ? '<div id="lbar"><p id="lsum" aria-live="polite"></p><div class="row"><button id="lKml">KML</button><button id="lGj" class="main">GeoJSON</button>' + (native ? '' : '<button id="lXl">Excel</button>') + '</div></div>' : ''}`
+    ${picking ? '<div id="lbar"><p id="lsum" aria-live="polite"></p><div class="row"><button id="lKml">KML</button><button id="lGj" class="main">GeoJSON</button>' + (native ? '' : '<button id="lXl">Excel</button>') + '</div><button id="lDel" class="red">Διαγραφή επιλεγμένων</button></div>' : ''}`
     : '<p>Δεν έχεις αποθηκεύσει τίποτα ακόμη. Πάτησε «Νέα μέτρηση» για να ξεκινήσεις, ή φέρε αρχείο KML από τις Ρυθμίσεις.</p>');
   if (!items.length) return;
   const mark = () => {
     $('lst').querySelectorAll('[data-id]').forEach(b => b.setAttribute('aria-checked', sel.has(b.dataset.id)));
     const l = items.filter(o => sel.has(o.id)), a = l.filter(o => o.type === 'area').reduce((s, o) => s + Geo.area(o.pts), 0);
-    $('lsum').textContent = l.length ? `Επιλεγμένα: ${l.length}${a ? ` (${fArea(a).join(' ')})` : ''}` : 'Πάτησε όσα θέλεις να μπουν στο αρχείο.';
-    $('lKml').disabled = $('lGj').disabled = !l.length; if ($('lXl')) $('lXl').disabled = !l.length;
+    $('lsum').textContent = l.length ? `Επιλεγμένα: ${l.length}${a ? ` (${fArea(a).join(' ')})` : ''}` : 'Πάτησε όσα θέλεις να εξάγεις ή να διαγράψεις.';
+    $('lDel').disabled = $('lKml').disabled = $('lGj').disabled = !l.length; if ($('lXl')) $('lXl').disabled = !l.length;
     $('lst').querySelectorAll('[data-g]').forEach(b => { const g = shown.filter(o => (o.afm || '') === b.dataset.g); b.setAttribute('aria-checked', g.every(o => sel.has(o.id)) ? 'true' : g.some(o => sel.has(o.id)) ? 'mixed' : 'false'); });
     $('lAll').textContent = shown.length && shown.every(o => sel.has(o.id)) ? 'Κανένα' : 'Όλα'; $('lAll').disabled = !shown.length;
   };
@@ -448,6 +467,7 @@ function list(picking = false, sel = new Set()) {
     $('lAll').onclick = () => { const all = shown.every(o => sel.has(o.id)); shown.forEach(o => all ? sel.delete(o.id) : sel.add(o.id)); mark(); };
     $('lBack').onclick = () => list();
     const out = k => () => exportItems(items.filter(o => sel.has(o.id)), k);
+    $('lDel').onclick = () => removeMany(sel, () => list(true, sel));
     $('lKml').onclick = out('kml'); $('lGj').onclick = out('geojson'); if ($('lXl')) $('lXl').onclick = () => Excel.open(items.filter(o => sel.has(o.id)));
   } else {
     $('lPick').onclick = () => list(true);
@@ -539,9 +559,9 @@ $('search').onsubmit = async e => {
 
 /* ---------- μηνύματα, πίσω, εκκίνηση ---------- */
 let tt;
-function toast(t, undo) {
+function toast(t, undo, ms = 6000) {
   const [s, b] = $('toast').children; s.textContent = t; b.hidden = !undo; b.onclick = () => { $('toast').hidden = true; undo(); };
-  $('toast').hidden = false; clearTimeout(tt); tt = setTimeout(() => { $('toast').hidden = true; }, 6000);
+  $('toast').hidden = false; clearTimeout(tt); tt = setTimeout(() => { $('toast').hidden = true; }, ms);
 }
 window.onBack = () => { // true: το χειρίστηκε η σελίδα
   if (!$('sheet').hidden) closeSheet(); else if (!$('results').hidden) $('results').hidden = true; else if (M) cancel(); else return false;
