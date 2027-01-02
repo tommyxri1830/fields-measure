@@ -403,11 +403,8 @@ $('file').onchange = async e => {
   const f = e.target.files[0]; if (!f) return;
   try {
     const r = Geo.parse(await f.text()); if (!r.items.length) throw Error('empty');
-    const add = r.items.map((o, i) => ({ ...o, id: Date.now().toString(36) + i + Math.random().toString(36).slice(2, 6), name: o.name || `Εισαγωγή ${i + 1}`, color: o.color || COLORS[0] }));
-    const before = items; items = [...items, ...add]; if (!saveItems()) { items = before; return; }
-    closeSheet(); drawSaved(); fit(add.flatMap(o => o.pts));
-    toast(`Προστέθηκαν ${add.length}.` + (r.holes ? ' Προσοχή: τα εσωτερικά κενά των πολυγώνων αγνοήθηκαν, το εμβαδόν τους βγαίνει μεγαλύτερο.' : ''));
-  } catch { closeSheet(); toast(/\.kmz$/i.test(f.name) ? 'Τα αρχεία KMZ δεν υποστηρίζονται. Αποθήκευσέ το ως KML.' : 'Το αρχείο δεν διαβάστηκε. Χρειάζεται KML ή GeoJSON.'); }
+    Import.open(r);
+  } catch (err) { closeSheet(); toast(err.message === 'crs' ? 'Το αρχείο έχει άλλο σύστημα συντεταγμένων. Αποθήκευσέ το σε WGS84 (EPSG:4326) ή ΕΓΣΑ87 (EPSG:2100).' : /\.kmz$/i.test(f.name) ? 'Τα αρχεία KMZ δεν υποστηρίζονται. Αποθήκευσέ το ως KML.' : 'Το αρχείο δεν διαβάστηκε. Χρειάζεται KML ή GeoJSON.'); }
   finally { e.target.value = ''; }
 };
 

@@ -47,6 +47,17 @@ const Geo = (() => {
     return [500000 + 0.9996 * N * (A + (1 - T + C) * A ** 3 / 6 + (5 - 18 * T + T * T + 72 * C - 58 * h) * A ** 5 / 120),
       0.9996 * (M + N * tan(u) * (A * A / 2 + (5 - T + 9 * C + 4 * C * C) * A ** 4 / 24 + (61 - 58 * T + T * T + 600 * C - 330 * h) * A ** 6 / 720))];
   };
+  // Το αντίστροφο: από Ε, Ν σε WGS84, με διαδοχικές διορθώσεις πάνω στην egsa. null εκτός Ελλάδας.
+  const fromEgsa = (E, N) => {
+    if (!(E > 50000 && E < 1100000 && N > 3750000 && N < 4700000)) return null;
+    let la = N / 111000, lo = 24 + (E - 500000) / (111320 * Math.cos(la * Math.PI / 180));
+    for (let i = 0; i < 12; i++) {
+      const q = egsa([la, lo]); if (!q) return null;
+      const dE = E - q[0], dN = N - q[1]; la += dN / 111000; lo += dE / (111320 * Math.cos(la * Math.PI / 180));
+      if (Math.abs(dE) + Math.abs(dN) < 1e-4) return [la, lo];
+    }
+    return null;
+  };
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
   const open = p => { // αφαιρεί το τελευταίο σημείο όταν επαναλαμβάνει το πρώτο
     const a = p[0], b = p[p.length - 1];
@@ -81,10 +92,11 @@ const Geo = (() => {
   }).join('\n') + '\n</Document></kml>';
   // Επιστρέφει {items, holes}: οι εσωτερικές τρύπες πολυγώνων δεν υποστηρίζονται και μετριούνται για προειδοποίηση
   const parse = text => {
-    const items = []; let holes = 0;
-    const add = (type, pts, p) => {
+    const items = [], raws = []; let holes = 0, egsaN = 0, skipped = 0; // raws: όλα τα πεδία του αρχείου, για την αντιστοίχιση
+    const add = (type, pts, p, raw = p) => {
+      if (!pts.every(ok)) { const m = pts.map(q => fromEgsa(q[1], q[0])); if (pts.length && m.every(Boolean)) { pts = m; egsaN++; } }
       pts = type === 'area' ? open(pts) : pts;
-      if (pts.length >= { area: 3, line: 2, point: 1 }[type] && pts.every(ok)) items.push({ type, pts, name: String(p.name || ''), note: String(p.note || p.description || ''), color: /^#[0-9a-f]{6}$/i.test(p.color) ? p.color : null, at: Number(p.at) || Date.now(), ...cropIn(p) });
+      if (pts.length >= { area: 3, line: 2, point: 1 }[type] && pts.every(ok)) { raws.push(raw); items.push({ type, pts, name: String(p.name || ''), note: String(p.note || p.description || ''), color: /^#[0-9a-f]{6}$/i.test(p.color) ? p.color : null, at: Number(p.at) || Date.now(), ...cropIn(p) }); } else skipped++;
     };
     if (text.trim().replace(/^\uFEFF/, '')[0] === '{') {
       const ll = a => a.map(c => [Number(c[1]), Number(c[0])]);
@@ -97,6 +109,8 @@ const Geo = (() => {
         else if (g.type === 'GeometryCollection') g.geometries.forEach(x => geom(x, p));
       };
       const j = JSON.parse(text.trim().replace(/^\uFEFF/, ''));
+      // παλιό πεδίο crs (το γράφει το QGIS): δεκτά μόνο WGS84/ETRS89 και ΕΓΣΑ87, τα άλλα θα έβγαιναν σε λάθος θέση
+      const crs = j.crs?.properties?.name; if (crs && !/(CRS84h?|[:/](2100|4326|4258|4979))$/i.test(crs)) throw Error('crs');
       if (j.type === 'FeatureCollection') j.features.forEach(f => geom(f.geometry, f.properties || {}));
       else if (j.type === 'Feature') geom(j.geometry, j.properties || {}); else geom(j, {});
     } else {
@@ -105,16 +119,19 @@ const Geo = (() => {
       const co = e => (all(e, 'coordinates')[0]?.textContent || '').trim().split(/\s+/).filter(Boolean).map(s => { const a = s.split(',').map(Number); return [a[1], a[0]]; });
       all(d, 'Placemark').forEach(m => {
         const kid = t => [...m.children].find(c => c.localName === t)?.textContent.trim();
-        const p = { name: kid('name'), note: kid('description') };
+        const p = { name: kid('name'), note: kid('description') }, raw = {};
+        all(m, 'Data').forEach(e => { raw[e.getAttribute('name')] = all(e, 'value')[0]?.textContent.trim(); });
+        all(m, 'SimpleData').forEach(e => { raw[e.getAttribute('name')] = e.textContent.trim(); });
+        if (p.name) raw.name = p.name; if (p.note) raw.description = p.note;
         all(m, 'Data').forEach(e => { const k = e.getAttribute('name'); if (['kaek', 'afm', 'crop', 'variety', 'irrigation', 'orientation'].includes(k)) p[k] = all(e, 'value')[0]?.textContent.trim(); });
         const col = all(m, 'LineStyle')[0] && all(all(m, 'LineStyle')[0], 'color')[0]?.textContent.trim();
         if (/^[0-9a-f]{8}$/i.test(col)) p.color = '#' + col.slice(6) + col.slice(4, 6) + col.slice(2, 4);
-        all(m, 'Polygon').forEach(e => { const o = all(e, 'outerBoundaryIs')[0]; holes += all(e, 'innerBoundaryIs').length; if (o) add('area', co(o), p); });
-        all(m, 'LineString').forEach(e => add('line', co(e), p));
-        all(m, 'Point').forEach(e => add('point', co(e), p));
+        all(m, 'Polygon').forEach(e => { const o = all(e, 'outerBoundaryIs')[0]; holes += all(e, 'innerBoundaryIs').length; if (o) add('area', co(o), p, raw); });
+        all(m, 'LineString').forEach(e => add('line', co(e), p, raw));
+        all(m, 'Point').forEach(e => add('point', co(e), p, raw));
       });
     }
-    return { items, holes };
+    return { items, raws, holes, skipped, egsa: egsaN };
   };
   // «37.98, 23.72» ή «37,98 23,72»
   const coords = s => {
@@ -123,5 +140,5 @@ const Geo = (() => {
     const q = [m[1], m[2]].map(x => Number(x.replace(',', '.')));
     return ok(q) ? q : null;
   };
-  return { dist, length, area, crosses, centre, toGeoJSON, toKML, parse, coords, esc, CROPS, IRR, egsa, afmOk };
+  return { dist, length, area, crosses, centre, toGeoJSON, toKML, parse, coords, esc, CROPS, IRR, egsa, fromEgsa, afmOk };
 })();

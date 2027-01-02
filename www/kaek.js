@@ -31,7 +31,7 @@ const Kaek = (() => {
     return Object.entries(by).map(([kaek, share]) => ({ kaek, share })).sort((a, b) => b.share - a.share);
   };
   // ΚΑΕΚ/0, ΚΑΕΚ/1, ΚΑΕΚ/2…: ο πρώτος αριθμός που δεν έχει άλλο χωράφι
-  const name = (kaek, id) => { const used = new Set(items.filter(x => x.id !== id).map(x => x.name)); let n = 0; while (used.has(`${kaek}/${n}`)) n++; return `${kaek}/${n}`; };
+  const name = (kaek, id, list = items) => { const used = new Set(list.filter(x => x.id !== id).map(x => x.name)); let n = 0; while (used.has(`${kaek}/${n}`)) n++; return `${kaek}/${n}`; };
 
   /* ---------- layer ---------- */
   const MIN = 16, Z = 16, cells = new Map(); // ο χάρτης φορτώνει κατά τετράγωνα ~470 μ.

@@ -7,7 +7,7 @@
 [hidden]{display:none!important}
 html,body{height:100%;margin:0;overflow:hidden}
 body{font:16px/1.4 Roboto,system-ui,sans-serif;color:var(--ink);background:var(--land);user-select:none;-webkit-user-select:none}
-button,input,textarea{font:inherit;color:inherit}input,textarea{user-select:text;-webkit-user-select:text}
+button,input,textarea,select{font:inherit;color:inherit}input,textarea{user-select:text;-webkit-user-select:text}
 button{min-height:48px;border:0;border-radius:12px;background:var(--soft);padding:0 14px;font-weight:500;display:inline-flex;align-items:center;justify-content:center;gap:8px}
 button:active{filter:brightness(.9)}button:disabled{opacity:.35}
 button.main{background:var(--sun);color:#14211b;font-weight:700}button.red{color:var(--red)}
@@ -80,3 +80,4 @@ body.measuring #toast{bottom:calc(150px + var(--b))}body.gps #toast{bottom:calc(
 #sheet #fAe{color:var(--red);margin:6px 0 0}#fAs{margin-top:8px}
 #bKaek{font-size:13px;font-weight:700}.kk span{position:absolute;transform:translate(-50%,-50%);white-space:nowrap;font:600 12px/1 Roboto,system-ui,sans-serif;color:#fff;text-shadow:0 0 3px #000,0 0 3px #000,0 0 2px #000}
 #kFind{width:100%;margin-top:8px}#sheet #kMsg{margin:8px 0 0}
+#sheet .hint{font-size:14px;margin:4px 0 0;overflow-wrap:anywhere}#sheet .hint:empty{display:none}#sheet .hint.bad{color:var(--red)}select.f{text-overflow:ellipsis}
