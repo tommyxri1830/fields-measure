@@ -48,7 +48,7 @@ const Import = (() => {
   };
   const save = (r, add) => {
     const before = items; items = [...items, ...add]; if (!saveItems()) { items = before; return; }
-    closeSheet(); drawSaved(); fit(add.flatMap(o => o.pts));
+    closeSheet(); Filter.clear(); fit(add.flatMap(o => o.pts));
     toast(`Προστέθηκαν ${add.length}.` + (r.egsa ? ' Οι συντεταγμένες μετατράπηκαν από ΕΓΣΑ87, έλεγξε τη θέση στον χάρτη.' : '') + (r.skipped ? ` Δεν μπήκαν ${r.skipped} με συντεταγμένες που δεν διαβάζονται.` : '') + (r.holes ? ' Προσοχή: τα εσωτερικά κενά των πολυγώνων αγνοήθηκαν, το εμβαδόν τους βγαίνει μεγαλύτερο.' : ''));
   };
   function open(r) {

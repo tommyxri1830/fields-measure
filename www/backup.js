@@ -113,6 +113,7 @@ const Backup = (() => {
       } catch { full = true; }
       const msg = `Προστέθηκαν: ${fieldsN(add.length)} και ${photosN(put)}.` + (add.length < list.length ? ` Υπήρχαν ήδη: ${fieldsN(list.length - add.length)}.` : '') + (badItems ? ` Δεν διαβάστηκαν: ${fieldsN(badItems)}.` : '') + (bad ? ` Δεν διαβάστηκαν: ${photosN(bad)}.` : '')
         + (full ? ' Σταμάτησε πριν μπουν όλες οι φωτογραφίες, ίσως γέμισε ο χώρος. Ελευθέρωσε χώρο και άνοιξε ξανά το ίδιο αρχείο: θα συνεχίσει από εκεί.' : '');
+      if (add.length) Filter.clear(); // να φαίνονται όσα μόλις μπήκαν
       if (add.length) fit(add.flatMap(o => o.pts));
       if (wait.isConnected && !$('sheet').hidden) { wait.textContent = msg; $('kGo').textContent = 'Εντάξει'; $('kGo').disabled = false; $('kGo').onclick = closeSheet; } else toast(msg);
     };
