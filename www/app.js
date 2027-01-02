@@ -9,6 +9,7 @@ const I = {
   bin: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>', x: '<path d="M6 6l12 12M18 6 6 18"/>',
   area: '<path d="M4 8 14 4l6 8-5 8-10-2z"/>', line: '<path d="M5 19 10 9l5 5 4-9"/>', point: '<path d="M12 21s7-6.5 7-12a7 7 0 0 0-14 0c0 5.500 7 12 7 12z"/><circle cx="12" cy="9" r="2.500"/>',
   compass: '<circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/>',
+  cam: '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',
   play: '<path d="M7 4v16l13-8z"/>', pause: '<path d="M8 5v14M16 5v14"/>'
 };
 [['bLayer', 'layers'], ['bMe', 'me'], ['bList', 'list', 'Χωράφια'], ['bNew', 'plus', 'Νέα μέτρηση'], ['bSet', 'set', 'Ρυθμίσεις'],
@@ -253,19 +254,20 @@ function detail(id) {
   const rows = o.type === 'area' ? [cfg.unit, ...Object.keys(UNITS).filter(u => u !== cfg.unit)].map((u, i) => r(i ? UNITS[u][0][0].toUpperCase() + UNITS[u][0].slice(1) : 'Εμβαδόν', fArea(a, u).join(' '), i ? '' : 'top')).join('') + r('Περίμετρος', fLen(Geo.length(o.pts, true)))
     : o.type === 'line' ? r('Απόσταση', fLen(Geo.length(o.pts)), 'top') : r('Συντεταγμένες', fPt(o.pts[0]));
   sheet(o.name, `<table class="vals">${rows}${o.crop ? r('Καλλιέργεια', Geo.CROPS[o.crop]) : ''}${o.vars?.length ? r(o.vars.length > 1 ? 'Ποικιλίες' : 'Ποικιλία', esc(o.vars.join(', '))) : ''}${o.irr ? r('Άρδευση', Geo.IRR[o.irr]) : ''}${o.dir != null ? r('Προσανατολισμός', dirText(o.dir)) : ''}${r('Ημερομηνία', new Date(o.at).toLocaleDateString('el-GR'))}</table>${o.note ? `<h3>Σημειώσεις</h3><p style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(o.note)}</p>` : ''}
-    <div class="acts">${o.type === 'line' ? '' : `<button id="dDir" class="wide">${ic(I.compass)}${o.dir != null ? 'Πυξίδα: νέα μέτρηση' : 'Πυξίδα: προσανατολισμός'}</button>`}<button id="dShow">Στον χάρτη</button><button id="dShape">Αλλαγή σχήματος</button><button id="dInfo">Στοιχεία και ποικιλία</button><button id="dNav">Οδηγίες</button>
+    ${native ? '' : '<div id="dPhotos" class="photos"></div>'}<div class="acts">${native ? '' : `<button id="dCam" class="wide">${ic(I.cam)}Βγάλε φωτογραφία</button>`}${o.type === 'line' ? '' : `<button id="dDir" class="wide">${ic(I.compass)}${o.dir != null ? 'Πυξίδα: νέα μέτρηση' : 'Πυξίδα: προσανατολισμός'}</button>`}<button id="dShow">Στον χάρτη</button><button id="dShape">Αλλαγή σχήματος</button><button id="dInfo">Στοιχεία και ποικιλία</button><button id="dNav">Οδηγίες</button>
     <button id="dKml">Αρχείο KML</button><button id="dGj">Αρχείο GeoJSON</button><button id="dText" class="wide">Κοινοποίηση</button><button id="dDel" class="red wide">Διαγραφή</button></div>`);
   $('dShow').onclick = () => { closeSheet(); fit(o.pts); };
   $('dShape').onclick = () => { start(o.type, 'tap', o.pts, o.id); fit(o.pts); };
   $('dInfo').onclick = () => form(o);
+  if ($('dCam')) { $('dCam').onclick = () => Photos.take(o); Photos.show(o, $('dPhotos')); }
   if ($('dDir')) $('dDir').onclick = () => compass(o);
   const c = Geo.centre(o.pts), url = q => `https://www.google.com/maps/search/?api=1&query=${q[0].toFixed(6)},${q[1].toFixed(6)}`;
   $('dNav').onclick = () => openUrl(`https://www.google.com/maps/dir/?api=1&destination=${c[0].toFixed(6)},${c[1].toFixed(6)}`);
   $('dText').onclick = () => shareText([o.name, o.type === 'area' ? `Εμβαδόν: ${main(o)} (${fArea(a, 'm2').join(' ')})\nΠερίμετρος: ${fLen(Geo.length(o.pts, true))}` : o.type === 'line' ? 'Απόσταση: ' + main(o) : fPt(o.pts[0]), cropText(o), o.dir != null && 'Προσανατολισμός: ' + dirText(o.dir), o.note, url(c)].filter(Boolean).join('\n'));
   $('dKml').onclick = () => shareFile(fname(o.name) + '.kml', KML, Geo.toKML([o]));
   $('dGj').onclick = () => shareFile(fname(o.name) + '.geojson', GEOJSON, Geo.toGeoJSON([o]));
-  $('dDel').onclick = () => { const before = items; items = items.filter(x => x.id !== id); if (!saveItems()) { items = before; return; } closeSheet(); drawSaved();
-    toast(`Διαγράφηκε: ${o.name}`, () => { items = [...items, o]; saveItems(); drawSaved(); }); };
+  $('dDel').onclick = () => { const before = items; items = items.filter(x => x.id !== id); if (!saveItems()) { items = before; return; } closeSheet(); drawSaved(); Photos.trash(id);
+    toast(`Διαγράφηκε: ${o.name}`, () => { Photos.untrash(id); items = [...items, o]; saveItems(); drawSaved(); }); };
 }
 /* ---------- πυξίδα ---------- */
 const DIRS = ['Βόρεια', 'Βορειοανατολικά', 'Ανατολικά', 'Νοτιοανατολικά', 'Νότια', 'Νοτιοδυτικά', 'Δυτικά', 'Βορειοδυτικά'];
@@ -422,6 +424,7 @@ window.onBack = () => { // true: το χειρίστηκε η σελίδα
 };
 $('bLayer').onclick = () => setBase(cfg.base === 'sat' ? 'osm' : 'sat');
 setBase(cfg.base); drawSaved();
+Photos.purge();
 const d = load('draft', null);
 if (d && d.pts?.length) { start(d.type, d.mode, d.pts, d.editId); fit(d.pts); toast('Συνεχίζεις τη μέτρηση που είχες αφήσει.'); }
 if (!native && 'serviceWorker' in navigator && isSecureContext) navigator.serviceWorker.register('sw.js');

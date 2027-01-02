@@ -34,6 +34,19 @@ const Geo = (() => {
     return Math.abs(s) < 1e-16 ? p[0] : [oy + y / (3 * s), ox + x / (3 * s)];
   };
   const ok = q => Number.isFinite(q[0]) && Number.isFinite(q[1]) && Math.abs(q[0]) <= 90 && Math.abs(q[1]) <= 180;
+  // WGS84 → ΕΓΣΑ87 (EPSG:2100): μετάθεση datum και εγκάρσια μερκατορική (κεντρικός 24°, κ=0.9996). null έξω από την Ελλάδα.
+  const egsa = q => {
+    if (q[0] < 34 || q[0] > 42.5 || q[1] < 18.5 || q[1] > 30) return null;
+    const R = Math.PI / 180, a = 6378137, fw = 1 / 298.257223563, ew = fw * (2 - fw), f = 1 / 298.257222101, e = f * (2 - f), { sin, cos, tan } = Math;
+    const N0 = a / Math.sqrt(1 - ew * sin(q[0] * R) ** 2);
+    const X = N0 * cos(q[0] * R) * cos(q[1] * R) + 199.87, Y = N0 * cos(q[0] * R) * sin(q[1] * R) - 74.79, Z = N0 * (1 - ew) * sin(q[0] * R) - 246.62;
+    const p = Math.hypot(X, Y); let u = Math.atan2(Z, p * (1 - e));
+    for (let i = 0; i < 5; i++) u = Math.atan2(Z + e * a / Math.sqrt(1 - e * sin(u) ** 2) * sin(u), p);
+    const N = a / Math.sqrt(1 - e * sin(u) ** 2), T = tan(u) ** 2, h = e / (1 - e), C = h * cos(u) ** 2, A = (Math.atan2(Y, X) - 24 * R) * cos(u);
+    const M = a * ((1 - e / 4 - 3 * e * e / 64 - 5 * e ** 3 / 256) * u - (3 * e / 8 + 3 * e * e / 32 + 45 * e ** 3 / 1024) * sin(2 * u) + (15 * e * e / 256 + 45 * e ** 3 / 1024) * sin(4 * u) - 35 * e ** 3 / 3072 * sin(6 * u));
+    return [500000 + 0.9996 * N * (A + (1 - T + C) * A ** 3 / 6 + (5 - 18 * T + T * T + 72 * C - 58 * h) * A ** 5 / 120),
+      0.9996 * (M + N * tan(u) * (A * A / 2 + (5 - T + 9 * C + 4 * C * C) * A ** 4 / 24 + (61 - 58 * T + T * T + 600 * C - 330 * h) * A ** 6 / 720))];
+  };
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
   const open = p => { // αφαιρεί το τελευταίο σημείο όταν επαναλαμβάνει το πρώτο
     const a = p[0], b = p[p.length - 1];
@@ -106,5 +119,5 @@ const Geo = (() => {
     const q = [m[1], m[2]].map(x => Number(x.replace(',', '.')));
     return ok(q) ? q : null;
   };
-  return { dist, length, area, crosses, centre, toGeoJSON, toKML, parse, coords, esc, CROPS, IRR };
+  return { dist, length, area, crosses, centre, toGeoJSON, toKML, parse, coords, esc, CROPS, IRR, egsa };
 })();
