@@ -343,7 +343,7 @@ function detail(id, reveal = true) {
     : o.type === 'line' ? r('Απόσταση', fLen(Geo.length(o.pts)), 'top') : r('Συντεταγμένες', fPt(o.pts[0]));
   sheet(o.name, `<button id="dSeen" class="${o.seen ? 'seen' : 'main'}" aria-pressed="${!!o.seen}">${ic(I.ok)}${o.seen ? 'Το είδα: ' + seenText(o.seen) : 'Το είδα'}</button><table class="vals">${rows}${o.kaek ? r('ΚΑΕΚ', esc(o.kaek)) : ''}${o.afm ? r('ΑΦΜ καλλιεργητή', esc(o.afm)) : ''}${o.carto ? r('Χαρτογραφικός κωδικός', esc(o.carto)) : ''}${o.crop ? r('Καλλιέργεια', Geo.CROPS[o.crop]) : ''}${o.vars?.length ? r(o.vars.length > 1 ? 'Ποικιλίες' : 'Ποικιλία', esc(o.vars.join(', '))) : ''}${o.irr ? r('Άρδευση', Geo.IRR[o.irr]) : ''}${o.dir != null ? r('Προσανατολισμός', dirText(o.dir)) : ''}${r('Ημερομηνία', new Date(o.at).toLocaleDateString('el-GR'))}</table>${o.note ? `<h3>Σημειώσεις</h3><p style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(o.note)}</p>` : ''}
     ${native ? '' : '<div id="dPhotos" class="photos"></div>'}<div class="acts">${native ? '' : `<button id="dCam" class="wide">${ic(I.cam)}Βγάλε φωτογραφία</button><button id="dLib" class="wide">Από τις Φωτογραφίες</button>`}${o.type === 'line' ? '' : `<button id="dDir" class="wide">${ic(I.compass)}${o.dir != null ? 'Πυξίδα: νέα μέτρηση' : 'Πυξίδα: προσανατολισμός'}</button>`}<button id="dShow">Στον χάρτη</button><button id="dShape">Αλλαγή σχήματος</button><button id="dInfo">Στοιχεία και ποικιλία</button><button id="dNav">Οδηγίες</button>
-    <button id="dKml">Αρχείο KML</button><button id="dGj">Αρχείο GeoJSON</button><button id="dText" class="wide">Κοινοποίηση</button><button id="dDel" class="red wide">Διαγραφή</button></div>`);
+    <button id="dKml">Αρχείο KML</button><button id="dGj">Αρχείο GeoJSON</button>${native ? '' : '<button id="dXl" class="wide">Excel με συντεταγμένες</button>'}<button id="dText" class="wide">Κοινοποίηση</button><button id="dDel" class="red wide">Διαγραφή</button></div>`);
   $('dSeen').onclick = () => markSeen(id, () => detail(id, false));
   $('dShow').onclick = () => { closeSheet(); fit(o.pts); };
   $('dShape').onclick = () => { start(o.type, 'tap', o.pts, o.id); fit(o.pts); };
@@ -355,6 +355,7 @@ function detail(id, reveal = true) {
   $('dText').onclick = () => shareText([o.name, o.type === 'area' ? `Εμβαδόν: ${main(o)} (${fArea(a, 'm2').join(' ')})\nΠερίμετρος: ${fLen(Geo.length(o.pts, true))}` : o.type === 'line' ? 'Απόσταση: ' + main(o) : fPt(o.pts[0]), cropText(o), o.dir != null && 'Προσανατολισμός: ' + dirText(o.dir), o.note, url(c)].filter(Boolean).join('\n'));
   $('dKml').onclick = () => shareFile(fname(o.name) + '.kml', KML, Geo.toKML([o]));
   $('dGj').onclick = () => shareFile(fname(o.name) + '.geojson', GEOJSON, Geo.toGeoJSON([o]));
+  if ($('dXl')) $('dXl').onclick = () => Excel.open([o]);
   $('dDel').onclick = () => { const before = items; items = items.filter(x => x.id !== id); if (!saveItems()) { items = before; return; } closeSheet(); drawSaved(); Photos.trash(id);
     toast(`Διαγράφηκε: ${o.name}`, () => { Photos.untrash(id); items = [...items, o]; saveItems(); drawSaved(); }); };
 }
@@ -408,14 +409,14 @@ function list(picking = false, sel = new Set()) {
     <div class="row" id="lFr"><button id="lFil"></button><button id="lFx" aria-label="Καθάρισμα φίλτρου">${ic(I.x)}</button></div>
     <div class="chips" id="lSee">${['all', 'todo', 'seen'].map(k => `<button data-see="${k}"></button>`).join('')}</div>${picking ? '' : '<div class="chips" id="lMore"><button id="lNear">Πρώτα τα κοντινά</button><button id="lNew">Νέος γύρος</button></div>'}
     ${items.length > 6 ? '<input class="f" id="lq" type="search" placeholder="Αναζήτηση: όνομα, ΑΦΜ, κωδικός, ποικιλία" aria-label="Αναζήτηση">' : ''}<div id="lst"></div>
-    ${picking ? '<div id="lbar"><p id="lsum" aria-live="polite"></p><div class="row"><button id="lKml">Αρχείο KML</button><button id="lGj" class="main">Αρχείο GeoJSON</button></div></div>' : ''}`
+    ${picking ? '<div id="lbar"><p id="lsum" aria-live="polite"></p><div class="row"><button id="lKml">KML</button><button id="lGj" class="main">GeoJSON</button>' + (native ? '' : '<button id="lXl">Excel</button>') + '</div></div>' : ''}`
     : '<p>Δεν έχεις αποθηκεύσει τίποτα ακόμη. Πάτησε «Νέα μέτρηση» για να ξεκινήσεις, ή φέρε αρχείο KML από τις Ρυθμίσεις.</p>');
   if (!items.length) return;
   const mark = () => {
     $('lst').querySelectorAll('[data-id]').forEach(b => b.setAttribute('aria-checked', sel.has(b.dataset.id)));
     const l = items.filter(o => sel.has(o.id)), a = l.filter(o => o.type === 'area').reduce((s, o) => s + Geo.area(o.pts), 0);
     $('lsum').textContent = l.length ? `Επιλεγμένα: ${l.length}${a ? ` (${fArea(a).join(' ')})` : ''}` : 'Πάτησε όσα θέλεις να μπουν στο αρχείο.';
-    $('lKml').disabled = $('lGj').disabled = !l.length;
+    $('lKml').disabled = $('lGj').disabled = !l.length; if ($('lXl')) $('lXl').disabled = !l.length;
     $('lst').querySelectorAll('[data-g]').forEach(b => { const g = shown.filter(o => (o.afm || '') === b.dataset.g); b.setAttribute('aria-checked', g.every(o => sel.has(o.id)) ? 'true' : g.some(o => sel.has(o.id)) ? 'mixed' : 'false'); });
     $('lAll').textContent = shown.length && shown.every(o => sel.has(o.id)) ? 'Κανένα' : 'Όλα'; $('lAll').disabled = !shown.length;
   };
@@ -447,7 +448,7 @@ function list(picking = false, sel = new Set()) {
     $('lAll').onclick = () => { const all = shown.every(o => sel.has(o.id)); shown.forEach(o => all ? sel.delete(o.id) : sel.add(o.id)); mark(); };
     $('lBack').onclick = () => list();
     const out = k => () => exportItems(items.filter(o => sel.has(o.id)), k);
-    $('lKml').onclick = out('kml'); $('lGj').onclick = out('geojson');
+    $('lKml').onclick = out('kml'); $('lGj').onclick = out('geojson'); if ($('lXl')) $('lXl').onclick = () => Excel.open(items.filter(o => sel.has(o.id)));
   } else {
     $('lPick').onclick = () => list(true);
     $('lNear').onclick = () => {
@@ -473,7 +474,7 @@ $('bSet').onclick = function settings() {
   sheet('Ρυθμίσεις', `<h3>Μονάδα εμβαδού</h3>${chips('unit', Object.entries(UNITS).map(([k, u]) => [k, u[0][0].toUpperCase() + u[0].slice(1)]))}
     <h3>Εμφάνιση</h3>${chips('theme', [['dark', 'Σκούρο'], ['light', 'Ανοιχτό'], ['auto', 'Όπως το κινητό']])}
     <h3>Χάρτης</h3>${chips('base', [['sat', 'Δορυφορικός'], ['osm', 'Δρόμοι']])}
-    <h3>Αρχεία και αντίγραφο ασφαλείας</h3><div class="acts" style="margin:0">${native ? '' : `<button id="sBak" class="main wide" ${off}>Πλήρες αντίγραφο με φωτογραφίες</button>`}<button id="sImp" class="wide">Εισαγωγή ή επαναφορά από αρχείο</button><button id="sKml" ${off}>Όλα σε KML</button><button id="sGj" ${off}>Όλα σε GeoJSON</button></div>
+    <h3>Αρχεία και αντίγραφο ασφαλείας</h3><div class="acts" style="margin:0">${native ? '' : `<button id="sBak" class="main wide" ${off}>Πλήρες αντίγραφο με φωτογραφίες</button>`}<button id="sImp" class="wide">Εισαγωγή ή επαναφορά από αρχείο</button><button id="sKml" ${off}>Όλα σε KML</button><button id="sGj" ${off}>Όλα σε GeoJSON</button>${native ? '' : `<button id="sXl" class="wide" ${off}>Όλα σε Excel, ανά ΑΦΜ</button>`}</div>
     <p>Τα χωράφια και οι φωτογραφίες μένουν μόνο στο κινητό σου. Αν σβήσεις την εφαρμογή, χάνονται, οπότε κράτα πλήρες αντίγραφο. Τα αρχεία KML και GeoJSON δεν έχουν φωτογραφίες.</p>
     <h3>DMA</h3><p>DAOK Measurement App</p>
     <h3>Ακρίβεια</h3><p>Το GPS του κινητού έχει συνήθως απόκλιση λίγων μέτρων. Οι μετρήσεις είναι ενδεικτικές και δεν αντικαθιστούν τοπογραφικό διάγραμμα.</p>
@@ -483,6 +484,7 @@ $('bSet').onclick = function settings() {
   if ($('sBak')) $('sBak').onclick = Backup.make;
   $('sImp').onclick = () => $('file').click();
   $('sKml').onclick = () => exportItems(items, 'kml');
+  if ($('sXl')) $('sXl').onclick = () => Excel.open(items);
   $('sGj').onclick = () => exportItems(items, 'geojson');
 };
 $('file').onchange = async e => {

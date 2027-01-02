@@ -7,22 +7,24 @@ const Backup = (() => {
   const size = b => b < 1e6 ? `${Math.ceil(b / 1e3)} KB` : `${num(b / 1e6, 1)} MB`;
 
   // ZIP χωρίς συμπίεση: τα JPEG είναι ήδη συμπιεσμένα
-  const zip = () => {
+  const zip = raw => { // raw: κρατά τα bytes, για μικρά ZIP που μπαίνουν σε άλλο ZIP
     const parts = [], dir = []; let at = 0;
     const head = (sig, n, f) => { const v = new DataView(new ArrayBuffer(n)); v.setUint32(0, sig, true); f(v); return v.buffer; };
     return {
       add(name, bytes, time) {
         const d = new Date(time), n = new TextEncoder().encode(name), crc = crc32(bytes), start = at;
         const day = Math.max(0, d.getFullYear() - 1980) << 9 | d.getMonth() + 1 << 5 | d.getDate(), clock = d.getHours() << 11 | d.getMinutes() << 5 | d.getSeconds() >> 1;
-        const common = (v, o) => { v.setUint16(o, 20, true); v.setUint16(o + 2, 0x800, true); v.setUint16(o + 6, clock, true); v.setUint16(o + 8, day, true); v.setUint32(o + 10, crc, true); v.setUint32(o + 14, bytes.length, true); v.setUint32(o + 18, bytes.length, true); v.setUint16(o + 22, n.length, true); };
-        parts.push(head(0x04034b50, 30, v => common(v, 4)), n, new Blob([bytes]));
+        const common = (v, o) => { v.setUint16(o, 20, true); v.setUint16(o + 2, n.length > name.length ? 0x800 : 0, true); v.setUint16(o + 6, clock, true); v.setUint16(o + 8, day, true); v.setUint32(o + 10, crc, true); v.setUint32(o + 14, bytes.length, true); v.setUint32(o + 18, bytes.length, true); v.setUint16(o + 22, n.length, true); };
+        parts.push(head(0x04034b50, 30, v => common(v, 4)), n, raw ? bytes : new Blob([bytes]));
         dir.push(head(0x02014b50, 46, v => { v.setUint16(4, 20, true); common(v, 6); v.setUint32(42, start, true); }), n);
         at += 30 + n.length + bytes.length; if (at > 3.9e9 || dir.length > 1.2e5) throw Error('big');
       },
-      end() {
+      list() {
         const len = dir.reduce((s, x) => s + x.byteLength, 0), n = dir.length / 2;
-        return new Blob([...parts, ...dir, head(0x06054b50, 22, v => { v.setUint16(8, n, true); v.setUint16(10, n, true); v.setUint32(12, len, true); v.setUint32(16, at, true); })], { type: 'application/zip' });
-      }
+        return [...parts, ...dir, head(0x06054b50, 22, v => { v.setUint16(8, n, true); v.setUint16(10, n, true); v.setUint32(12, len, true); v.setUint32(16, at, true); })];
+      },
+      end() { return new Blob(this.list(), { type: 'application/zip' }); },
+      bytes() { const l = this.list().map(x => new Uint8Array(x)), b = new Uint8Array(l.reduce((s, x) => s + x.length, 0)); let i = 0; for (const x of l) { b.set(x, i); i += x.length; } return b; }
     };
   };
   // Διαβάζει ένα ένα τα αρχεία του ZIP, χωρίς να το φορτώνει ολόκληρο στη μνήμη
@@ -118,5 +120,5 @@ const Backup = (() => {
       if (wait.isConnected && !$('sheet').hidden) { wait.textContent = msg; $('kGo').textContent = 'Εντάξει'; $('kGo').disabled = false; $('kGo').onclick = closeSheet; } else toast(msg);
     };
   }
-  return { make, open };
+  return { make, open, zip };
 })();
