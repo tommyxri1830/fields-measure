@@ -19,7 +19,7 @@ const I = {
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
 const store = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { toast('Δεν έγινε αποθήκευση: γέμισε ο χώρος της εφαρμογής.'); return false; } };
 let items = load('items', []);
-const cfg = Object.assign({ unit: 'str', base: 'sat', kaek: true, view: [[38.6, 23.2], 7] }, load('cfg', {}));
+const cfg = Object.assign({ unit: 'str', base: 'sat', theme: 'dark', kaek: true, view: [[38.6, 23.2], 7] }, load('cfg', {}));
 const saveItems = () => store('items', items), saveCfg = () => store('cfg', cfg);
 
 /* ---------- μονάδες ---------- */
@@ -37,7 +37,7 @@ const esri = 'https://server.arcgisonline.com/ArcGIS/rest/services/';
 const BASES = {
   sat: L.layerGroup([L.tileLayer(esri + 'World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 21, maxNativeZoom: 18, attribution: 'Εικόνες © Esri, Maxar' }),
     L.tileLayer(esri + 'Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', { maxZoom: 21, maxNativeZoom: 18 })]),
-  osm: L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 21, maxNativeZoom: 19, attribution: '© OpenStreetMap' })
+  osm: L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 21, maxNativeZoom: 19, className: 'osm', attribution: '© OpenStreetMap' })
 };
 let warned = false;
 const tileFail = () => { if (!warned) { warned = true; toast('Ο χάρτης δεν φορτώνει (ίσως δεν έχεις ίντερνετ). Η μέτρηση με GPS δουλεύει κανονικά.'); } };
@@ -386,6 +386,7 @@ $('bSet').onclick = function settings() {
   const chips = (k, l) => `<div class="chips">${l.map(([v, t]) => `<button data-k="${k}" data-v="${v}" aria-pressed="${cfg[k] === v}">${t}</button>`).join('')}</div>`;
   const off = items.length ? '' : 'disabled';
   sheet('Ρυθμίσεις', `<h3>Μονάδα εμβαδού</h3>${chips('unit', Object.entries(UNITS).map(([k, u]) => [k, u[0][0].toUpperCase() + u[0].slice(1)]))}
+    <h3>Εμφάνιση</h3>${chips('theme', [['dark', 'Σκούρο'], ['light', 'Ανοιχτό'], ['auto', 'Όπως το κινητό']])}
     <h3>Χάρτης</h3>${chips('base', [['sat', 'Δορυφορικός'], ['osm', 'Δρόμοι']])}
     <h3>Αρχεία και αντίγραφο ασφαλείας</h3><div class="acts" style="margin:0"><button id="sImp" class="wide">Εισαγωγή KML ή GeoJSON</button><button id="sKml" ${off}>Όλα σε KML</button><button id="sGj" ${off}>Όλα σε GeoJSON</button></div>
     <p>Οι μετρήσεις μένουν μόνο στο κινητό σου. Αν σβήσεις την εφαρμογή, χάνονται, οπότε κράτα αντίγραφο GeoJSON.</p>
@@ -393,7 +394,7 @@ $('bSet').onclick = function settings() {
     <h3>Ακρίβεια</h3><p>Το GPS του κινητού έχει συνήθως απόκλιση λίγων μέτρων. Οι μετρήσεις είναι ενδεικτικές και δεν αντικαθιστούν τοπογραφικό διάγραμμα.</p>
     <h3>Κτηματολόγιο</h3><p>Τα όρια και τα ΚΑΕΚ είναι του λειτουργούντος Κτηματολογίου. Πηγή δεδομένων: Ν.Π.Δ.Δ. Ελληνικό Κτηματολόγιο. Είναι για ενημέρωση και δεν έχουν νομική ισχύ.</p>
     <h3>Πηγές ποικιλιών</h3><p>Ελληνικές αμπέλου: Εθνικός Κατάλογος (ΦΕΚ 1196/Β/2022, 2265/Β/2025). Ελληνικές ελιάς: Γεωπονικό Πανεπιστήμιο Αθηνών. Ξένες: τα ίδια ΦΕΚ, Διεθνές Συμβούλιο Ελαιοκομίας, Wikipedia (CC BY-SA 4.0), Wikidata.</p>`);
-  each('[data-k]', d => { if (d.k === 'base') setBase(d.v); else { cfg.unit = d.v; saveCfg(); drawSaved(); } settings(); });
+  each('[data-k]', d => { if (d.k === 'base') { setBase(d.v); Kaek.draw(); } else if (d.k === 'theme') { cfg.theme = d.v; saveCfg(); setTheme(); Kaek.draw(); } else { cfg.unit = d.v; saveCfg(); drawSaved(); } settings(); });
   $('sImp').onclick = () => $('file').click();
   $('sKml').onclick = () => exportItems(items, 'kml');
   $('sGj').onclick = () => exportItems(items, 'geojson');
@@ -461,6 +462,7 @@ window.onBack = () => { // true: το χειρίστηκε η σελίδα
   return true;
 };
 $('bLayer').onclick = () => { setBase(cfg.base === 'sat' ? 'osm' : 'sat'); Kaek.draw(); };
+matchMedia('(prefers-color-scheme:dark)').addEventListener('change', () => { setTheme(); Kaek.draw(); });
 $('bKaek').onclick = Kaek.toggle; Kaek.button();
 setBase(cfg.base); drawSaved(); Kaek.draw();
 Photos.purge();

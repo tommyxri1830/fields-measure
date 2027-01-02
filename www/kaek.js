@@ -59,8 +59,8 @@ const Kaek = (() => {
     await Promise.all(ks.map(async k => { const fs = await cell(k); if (fs) got.set(k, fs); }));
     if (me !== run) return;
     const all = new Map(); for (const fs of got.values()) for (const f of fs) all.set(f.properties.OBJECTID, f);
-    const key = cfg.base + [...got.keys()].sort().join();
-    if (key !== drawn) { drawn = key; layer.clearLayers(); layer.options.style = { color: cfg.base === 'sat' ? '#4df3ff' : '#0b5cad', weight: 1.3, fill: false }; layer.addData([...all.values()]); }
+    const line = cfg.base === 'sat' || document.documentElement.dataset.theme === 'dark' ? '#4df3ff' : '#0b5cad', key = line + [...got.keys()].sort().join();
+    if (key !== drawn) { drawn = key; layer.clearLayers(); layer.options.style = { color: line, weight: 1.3, fill: false }; layer.addData([...all.values()]); }
     labels.clearLayers(); let n = 0;
     if (map.getZoom() >= 17) for (const f of all.values()) for (const [r] of polys(f.geometry)) {
       const xs = r.map(q => q[0]), ys = r.map(q => q[1]), a = map.latLngToContainerPoint([Math.max(...ys), Math.min(...xs)]), c = map.latLngToContainerPoint([Math.min(...ys), Math.max(...xs)]);

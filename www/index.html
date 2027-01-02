@@ -1,10 +1,12 @@
 <!DOCTYPE html>
-<html lang="el"><head><meta charset="utf-8">
+<html lang="el" data-theme="dark"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#14211b">
 <title>DMA</title>
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="DMA">
 <link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="dma.png"><link rel="apple-touch-icon" href="dma.png">
+<script>// πριν ζωγραφιστεί η σελίδα, για να μην αναβοσβήνει
+function setTheme(){let t;try{t=JSON.parse(localStorage.getItem('cfg')).theme}catch{}const d=t==='light'?0:t==='auto'?matchMedia('(prefers-color-scheme:dark)').matches:1;document.documentElement.dataset.theme=d?'dark':'light'}setTheme();</script>
 <link rel="stylesheet" href="lib/leaflet.css"><link rel="stylesheet" href="app.css"></head>
 <body>
 <div id="map"></div>
