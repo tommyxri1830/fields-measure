@@ -19,7 +19,7 @@ const I = {
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
 const store = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { toast('Δεν έγινε αποθήκευση: γέμισε ο χώρος της εφαρμογής.'); return false; } };
 let items = load('items', []);
-const cfg = Object.assign({ unit: 'str', base: 'sat', view: [[38.6, 23.2], 7] }, load('cfg', {}));
+const cfg = Object.assign({ unit: 'str', base: 'sat', kaek: true, view: [[38.6, 23.2], 7] }, load('cfg', {}));
 const saveItems = () => store('items', items), saveCfg = () => store('cfg', cfg);
 
 /* ---------- μονάδες ---------- */
@@ -43,7 +43,7 @@ let warned = false;
 const tileFail = () => { if (!warned) { warned = true; toast('Ο χάρτης δεν φορτώνει (ίσως δεν έχεις ίντερνετ). Η μέτρηση με GPS δουλεύει κανονικά.'); } };
 [BASES.sat.getLayers()[0], BASES.osm].forEach(l => { l.on('tileerror', tileFail); l.on('tileload', () => { warned = false; }); });
 const setBase = b => { Object.values(BASES).forEach(l => map.removeLayer(l)); cfg.base = BASES[b] ? b : 'sat'; BASES[cfg.base].addTo(map); saveCfg(); };
-map.on('moveend', () => { const c = map.getCenter(); cfg.view = [[c.lat, c.lng], map.getZoom()]; saveCfg(); drawSaved(); if (M) drawHandles(); });
+map.on('moveend', () => { const c = map.getCenter(); cfg.view = [[c.lat, c.lng], map.getZoom()]; saveCfg(); drawSaved(); if (M) drawHandles(); Kaek.draw(); });
 
 const saved = L.layerGroup().addTo(map), draft = L.layerGroup().addTo(map), handles = L.layerGroup().addTo(map);
 const icon = (cls, size, html = '') => L.divIcon({ className: cls, iconSize: [size, size], html });
@@ -209,6 +209,7 @@ function form(o) {
   let color = o.color, crop = o.crop || null, irr = o.irr || null, vars = { olive: [], vine: [] }, foreign = false;
   if (crop) vars[crop] = [...(o.vars || [])];
   sheet(o.id ? 'Στοιχεία' : 'Αποθήκευση', `<label for="fN">Όνομα</label><input class="f" id="fN" maxlength="80" value="${esc(def)}">
+    ${o.type === 'line' ? '' : '<p id="kMsg" role="status" hidden></p><button id="kFind" class="wide">Όνομα από το ΚΑΕΚ</button>'}
     <label for="fA">ΑΦΜ καλλιεργητή</label><input class="f" id="fA" inputmode="numeric" autocomplete="off" maxlength="14" placeholder="9 ψηφία" aria-describedby="fAe" value="${esc(o.afm || '')}"><p id="fAe" role="alert" hidden></p>
     ${afms.length ? `<div class="chips" id="fAs">${afms.map(a => `<button data-afm="${a}">${a}</button>`).join('')}</div>` : ''}
     ${o.type === 'line' ? '' : `<label>Καλλιέργεια</label><div class="chips">${Object.entries(Geo.CROPS).map(([k, t]) => `<button data-crop="${k}">${t}</button>`).join('')}</div>
@@ -243,16 +244,31 @@ function form(o) {
     $('vq').oninput = () => drawVars(true);
     drawVars();
   }
+  // Όνομα από το Κτηματολόγιο: μόνο του σε νέο χωράφι, με το κουμπί σε παλιό
+  let kaek = o.kaek || null, looking = null;
+  const lookup = auto => {
+    const msg = $('kMsg'), btn = $('kFind'), name = $('fN'), was = name.value;
+    msg.hidden = false; msg.textContent = 'Βρίσκω το ΚΑΕΚ…'; btn.disabled = true;
+    looking = Kaek.find(o).then(l => {
+      if (!l.length) { msg.textContent = 'Δεν υπάρχει εδώ γεωτεμάχιο στο λειτουργούν Κτηματολόγιο.'; return; }
+      kaek = l[0].kaek; if (name.value === was) name.value = Kaek.name(kaek, o.id);
+      const more = l.slice(1).filter(x => x.share >= .05), pc = x => `${x.kaek} (${Math.round(x.share * 100)}%)`;
+      msg.textContent = more.length ? `Το χωράφι πιάνει περισσότερα ΚΑΕΚ: ${[l[0], ...more.slice(0, 4)].map(pc).join(', ')}. Μπήκε το μεγαλύτερο.` : l[0].share < .9 && o.type === 'area' ? `ΚΑΕΚ ${kaek}. Το ${Math.round((1 - l[0].share) * 100)}% του χωραφιού είναι έξω από αυτό.` : `ΚΑΕΚ ${kaek}`;
+    }).catch(() => { msg.textContent = 'Το Κτηματολόγιο δεν απάντησε. Αποθήκευσε κανονικά και πάτα το κουμπί αργότερα, με ίντερνετ.'; }).finally(() => { looking = null; btn.disabled = false; });
+  };
+  if ($('kFind')) { $('kFind').onclick = () => lookup(); if (!o.id) lookup(); }
   const markAfm = () => { $('fAe').hidden = true; $('sheet').querySelectorAll('[data-afm]').forEach(b => b.setAttribute('aria-pressed', b.dataset.afm === $('fA').value)); };
   each('[data-afm]', d => { $('fA').value = $('fA').value === d.afm ? '' : d.afm; markAfm(); });
   $('fA').oninput = markAfm; markAfm();
-  $('fS').onclick = () => {
+  $('fS').onclick = async () => {
+    const save = $('fS');
     const afm = $('fA').value.replace(/[\s.-]/g, '');
     if (afm && !Geo.afmOk(afm)) {
       $('fAe').textContent = /^\d{9}$/.test(afm) ? 'Αυτό το ΑΦΜ δεν είναι έγκυρο. Έλεγξε τα ψηφία.' : 'Το ΑΦΜ έχει 9 ψηφία.'; $('fAe').hidden = false;
       $('fA').focus(); return $('fA').scrollIntoView({ block: 'center' });
     }
-    const n = { ...o, id: o.id || Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name: $('fN').value.trim() || def, note: $('fT').value.trim(), afm: afm || null, crop, vars: crop ? vars[crop] : [], irr, color, at: o.at || Date.now() };
+    if (looking) { save.disabled = true; save.textContent = 'Βρίσκω το ΚΑΕΚ…'; await looking; if (!save.isConnected || $('sheet').hidden) return; }
+    const n = { ...o, kaek, id: o.id || Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name: $('fN').value.trim() || def, note: $('fT').value.trim(), afm: afm || null, crop, vars: crop ? vars[crop] : [], irr, color, at: o.at || Date.now() };
     const before = items; items = o.id ? items.map(x => x.id === o.id ? n : x) : [...items, n];
     if (!saveItems()) { items = before; return; }
     if (M) stop(); else drawSaved();
@@ -264,7 +280,7 @@ function detail(id) {
   const a = Geo.area(o.pts), r = (k, v, c = '') => `<tr class="${c}"><td>${k}</td><td>${v}</td></tr>`;
   const rows = o.type === 'area' ? [cfg.unit, ...Object.keys(UNITS).filter(u => u !== cfg.unit)].map((u, i) => r(i ? UNITS[u][0][0].toUpperCase() + UNITS[u][0].slice(1) : 'Εμβαδόν', fArea(a, u).join(' '), i ? '' : 'top')).join('') + r('Περίμετρος', fLen(Geo.length(o.pts, true)))
     : o.type === 'line' ? r('Απόσταση', fLen(Geo.length(o.pts)), 'top') : r('Συντεταγμένες', fPt(o.pts[0]));
-  sheet(o.name, `<table class="vals">${rows}${o.afm ? r('ΑΦΜ καλλιεργητή', esc(o.afm)) : ''}${o.crop ? r('Καλλιέργεια', Geo.CROPS[o.crop]) : ''}${o.vars?.length ? r(o.vars.length > 1 ? 'Ποικιλίες' : 'Ποικιλία', esc(o.vars.join(', '))) : ''}${o.irr ? r('Άρδευση', Geo.IRR[o.irr]) : ''}${o.dir != null ? r('Προσανατολισμός', dirText(o.dir)) : ''}${r('Ημερομηνία', new Date(o.at).toLocaleDateString('el-GR'))}</table>${o.note ? `<h3>Σημειώσεις</h3><p style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(o.note)}</p>` : ''}
+  sheet(o.name, `<table class="vals">${rows}${o.kaek ? r('ΚΑΕΚ', esc(o.kaek)) : ''}${o.afm ? r('ΑΦΜ καλλιεργητή', esc(o.afm)) : ''}${o.crop ? r('Καλλιέργεια', Geo.CROPS[o.crop]) : ''}${o.vars?.length ? r(o.vars.length > 1 ? 'Ποικιλίες' : 'Ποικιλία', esc(o.vars.join(', '))) : ''}${o.irr ? r('Άρδευση', Geo.IRR[o.irr]) : ''}${o.dir != null ? r('Προσανατολισμός', dirText(o.dir)) : ''}${r('Ημερομηνία', new Date(o.at).toLocaleDateString('el-GR'))}</table>${o.note ? `<h3>Σημειώσεις</h3><p style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(o.note)}</p>` : ''}
     ${native ? '' : '<div id="dPhotos" class="photos"></div>'}<div class="acts">${native ? '' : `<button id="dCam" class="wide">${ic(I.cam)}Βγάλε φωτογραφία</button><button id="dLib" class="wide">Από τις Φωτογραφίες</button>`}${o.type === 'line' ? '' : `<button id="dDir" class="wide">${ic(I.compass)}${o.dir != null ? 'Πυξίδα: νέα μέτρηση' : 'Πυξίδα: προσανατολισμός'}</button>`}<button id="dShow">Στον χάρτη</button><button id="dShape">Αλλαγή σχήματος</button><button id="dInfo">Στοιχεία και ποικιλία</button><button id="dNav">Οδηγίες</button>
     <button id="dKml">Αρχείο KML</button><button id="dGj">Αρχείο GeoJSON</button><button id="dText" class="wide">Κοινοποίηση</button><button id="dDel" class="red wide">Διαγραφή</button></div>`);
   $('dShow').onclick = () => { closeSheet(); fit(o.pts); };
@@ -341,7 +357,7 @@ function list(picking = false) {
     $('lAll').textContent = shown.length && shown.every(o => sel.has(o.id)) ? 'Κανένα' : 'Όλα'; $('lAll').disabled = !shown.length;
   };
   const fill = q => {
-    shown = [...items].sort((a, b) => b.at - a.at).filter(o => plain(o.name + ' ' + o.note + ' ' + (o.afm || '') + ' ' + cropText(o) + (irrWords[o.irr] || '') + (o.dir != null ? ' ' + dirText(o.dir) : '')).includes(plain(q)));
+    shown = [...items].sort((a, b) => b.at - a.at).filter(o => plain(o.name + ' ' + (o.kaek || '') + ' ' + o.note + ' ' + (o.afm || '') + ' ' + cropText(o) + (irrWords[o.irr] || '') + (o.dir != null ? ' ' + dirText(o.dir) : '')).includes(plain(q)));
     // ομάδες ανά ΑΦΜ: πρώτα όποια έχει την πιο πρόσφατη μέτρηση, τελευταία όσα δεν έχουν ΑΦΜ
     const keys = [...new Set(shown.map(o => o.afm || ''))].sort((a, b) => !a - !b), tick = `<em>${ic('<path d="m5 12 5 5 9-10"/>')}</em>`;
     const head = k => {
@@ -374,6 +390,7 @@ $('bSet').onclick = function settings() {
     <h3>Αρχεία και αντίγραφο ασφαλείας</h3><div class="acts" style="margin:0"><button id="sImp" class="wide">Εισαγωγή KML ή GeoJSON</button><button id="sKml" ${off}>Όλα σε KML</button><button id="sGj" ${off}>Όλα σε GeoJSON</button></div>
     <p>Οι μετρήσεις μένουν μόνο στο κινητό σου. Αν σβήσεις την εφαρμογή, χάνονται, οπότε κράτα αντίγραφο GeoJSON.</p>
     <h3>Ακρίβεια</h3><p>Το GPS του κινητού έχει συνήθως απόκλιση λίγων μέτρων. Οι μετρήσεις είναι ενδεικτικές και δεν αντικαθιστούν τοπογραφικό διάγραμμα.</p>
+    <h3>Κτηματολόγιο</h3><p>Τα όρια και τα ΚΑΕΚ είναι του λειτουργούντος Κτηματολογίου. Πηγή δεδομένων: Ν.Π.Δ.Δ. Ελληνικό Κτηματολόγιο. Είναι για ενημέρωση και δεν έχουν νομική ισχύ.</p>
     <h3>Πηγές ποικιλιών</h3><p>Ελληνικές αμπέλου: Εθνικός Κατάλογος (ΦΕΚ 1196/Β/2022, 2265/Β/2025). Ελληνικές ελιάς: Γεωπονικό Πανεπιστήμιο Αθηνών. Ξένες: τα ίδια ΦΕΚ, Διεθνές Συμβούλιο Ελαιοκομίας, Wikipedia (CC BY-SA 4.0), Wikidata.</p>`);
   each('[data-k]', d => { if (d.k === 'base') setBase(d.v); else { cfg.unit = d.v; saveCfg(); drawSaved(); } settings(); });
   $('sImp').onclick = () => $('file').click();
@@ -442,8 +459,9 @@ window.onBack = () => { // true: το χειρίστηκε η σελίδα
   if (!$('sheet').hidden) closeSheet(); else if (!$('results').hidden) $('results').hidden = true; else if (M) cancel(); else return false;
   return true;
 };
-$('bLayer').onclick = () => setBase(cfg.base === 'sat' ? 'osm' : 'sat');
-setBase(cfg.base); drawSaved();
+$('bLayer').onclick = () => { setBase(cfg.base === 'sat' ? 'osm' : 'sat'); Kaek.draw(); };
+$('bKaek').onclick = Kaek.toggle; Kaek.button();
+setBase(cfg.base); drawSaved(); Kaek.draw();
 Photos.purge();
 const d = load('draft', null);
 if (d && d.pts?.length) { start(d.type, d.mode, d.pts, d.editId); fit(d.pts); toast('Συνεχίζεις τη μέτρηση που είχες αφήσει.'); }

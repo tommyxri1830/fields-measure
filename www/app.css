@@ -74,3 +74,5 @@ body.measuring #toast{bottom:calc(150px + var(--b))}body.gps #toast{bottom:calc(
 #pImg{display:block;width:100%;max-height:60vh;object-fit:contain;min-height:200px;background:#edf1ee;border-radius:12px;-webkit-touch-callout:default}
 .grp{display:flex;align-items:center;background:#edf1ee;border:0;border-radius:12px;padding:10px 12px;margin-top:14px;font-weight:700;min-height:48px}.grp small{font-weight:400}.grp+.item{border-top:0}.item[aria-checked=mixed] em{border-color:var(--ink);background:linear-gradient(var(--ink),var(--ink)) center/14px 3px no-repeat}
 #sheet #fAe{color:var(--red);margin:6px 0 0}#fAs{margin-top:8px}
+#bKaek{font-size:13px;font-weight:700}.kk span{position:absolute;transform:translate(-50%,-50%);white-space:nowrap;font:600 12px/1 Roboto,system-ui,sans-serif;color:#fff;text-shadow:0 0 3px #000,0 0 3px #000,0 0 2px #000}
+#kFind{width:100%;margin-top:8px}#sheet #kMsg{margin:8px 0 0}
