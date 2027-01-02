@@ -61,3 +61,5 @@ body.measuring #toast{bottom:calc(150px + var(--b))}body.gps #toast{bottom:calc(
 .me::after{content:"";display:block;width:22px;height:22px;border-radius:50%;background:#1a73e8;border:3px solid #fff;box-shadow:0 1px 6px #000a}
 .leaflet-container{font:inherit;background:#cdd6cf}.leaflet-control-attribution{font-size:10px}
 .leaflet-bottom{bottom:calc(84px + var(--b))}body.measuring .leaflet-bottom{bottom:calc(140px + var(--b))}body.gps .leaflet-bottom{bottom:calc(240px + var(--b))}
+.item em{width:28px;height:28px;border:2px solid #8b9a91;border-radius:8px;flex:none;display:grid;place-items:center;color:transparent}.item[aria-checked=true] em{background:var(--ink);border-color:var(--ink);color:var(--sun)}
+#lbar{position:sticky;bottom:calc(-18px - var(--b));margin:0 -16px calc(-18px - var(--b));padding:8px 16px calc(14px + var(--b));background:#fff;border-top:1px solid var(--line)}#lbar p{margin:0 0 8px;color:var(--ink)}

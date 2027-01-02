@@ -224,7 +224,7 @@ function detail(id) {
     : o.type === 'line' ? r('Απόσταση', fLen(Geo.length(o.pts)), 'top') : r('Συντεταγμένες', fPt(o.pts[0]));
   sheet(o.name, `<table class="vals">${rows}${r('Ημερομηνία', new Date(o.at).toLocaleDateString('el-GR'))}</table>${o.note ? `<h3>Σημειώσεις</h3><p style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(o.note)}</p>` : ''}
     <div class="acts"><button id="dShow">Στον χάρτη</button><button id="dShape">Αλλαγή σχήματος</button><button id="dInfo">Όνομα και χρώμα</button><button id="dNav">Οδηγίες</button>
-    <button id="dText">Κοινοποίηση</button><button id="dKml">Αρχείο KML</button><button id="dDel" class="red wide">Διαγραφή</button></div>`);
+    <button id="dKml">Αρχείο KML</button><button id="dGj">Αρχείο GeoJSON</button><button id="dText" class="wide">Κοινοποίηση</button><button id="dDel" class="red wide">Διαγραφή</button></div>`);
   $('dShow').onclick = () => { closeSheet(); fit(o.pts); };
   $('dShape').onclick = () => { start(o.type, 'tap', o.pts, o.id); fit(o.pts); };
   $('dInfo').onclick = () => form(o);
@@ -232,22 +232,47 @@ function detail(id) {
   $('dNav').onclick = () => openUrl(`https://www.google.com/maps/dir/?api=1&destination=${c[0].toFixed(6)},${c[1].toFixed(6)}`);
   $('dText').onclick = () => shareText([o.name, o.type === 'area' ? `Εμβαδόν: ${main(o)} (${fArea(a, 'm2').join(' ')})\nΠερίμετρος: ${fLen(Geo.length(o.pts, true))}` : o.type === 'line' ? 'Απόσταση: ' + main(o) : fPt(o.pts[0]), o.note, url(c)].filter(Boolean).join('\n'));
   $('dKml').onclick = () => shareFile(fname(o.name) + '.kml', KML, Geo.toKML([o]));
+  $('dGj').onclick = () => shareFile(fname(o.name) + '.geojson', GEOJSON, Geo.toGeoJSON([o]));
   $('dDel').onclick = () => { const before = items; items = items.filter(x => x.id !== id); if (!saveItems()) { items = before; return; } closeSheet(); drawSaved();
     toast(`Διαγράφηκε: ${o.name}`, () => { items = [...items, o]; saveItems(); drawSaved(); }); };
 }
-$('bList').onclick = () => {
-  const sum = items.filter(o => o.type === 'area').reduce((s, o) => s + Geo.area(o.pts), 0);
-  sheet('Τα χωράφια μου', items.length ? `<p>Σύνολο έκτασης: <b>${fArea(sum).join(' ')}</b></p>${items.length > 6 ? '<input class="f" id="lq" type="search" placeholder="Αναζήτηση στο όνομα ή στις σημειώσεις" aria-label="Αναζήτηση">' : ''}<div id="lst"></div>`
+const plain = s => s.toLocaleLowerCase('el').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+const today = () => { const d = new Date(); return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map(x => String(x).padStart(2, '0')).join('-'); };
+const exportItems = (l, kind) => { const n = l.length === 1 ? fname(l[0].name) : `stremma-${today()}`; return kind === 'kml' ? exportFile(n + '.kml', KML, Geo.toKML(l)) : exportFile(n + '.geojson', GEOJSON, Geo.toGeoJSON(l)); };
+function list(picking = false) {
+  const sum = items.filter(o => o.type === 'area').reduce((s, o) => s + Geo.area(o.pts), 0), sel = new Set();
+  let shown = [];
+  sheet(picking ? 'Επιλογή για εξαγωγή' : 'Τα χωράφια μου', items.length ? `${picking ? '' : `<p>Σύνολο έκτασης: <b>${fArea(sum).join(' ')}</b></p>`}
+    <div class="acts" style="margin:0 0 10px">${picking ? '<button id="lAll">Όλα</button><button id="lBack">Πίσω στη λίστα</button>' : '<button id="lPick" class="wide">Επιλογή για εξαγωγή</button>'}</div>
+    ${items.length > 6 ? '<input class="f" id="lq" type="search" placeholder="Αναζήτηση στο όνομα ή στις σημειώσεις" aria-label="Αναζήτηση">' : ''}<div id="lst"></div>
+    ${picking ? '<div id="lbar"><p id="lsum" aria-live="polite"></p><div class="row"><button id="lKml">Αρχείο KML</button><button id="lGj" class="main">Αρχείο GeoJSON</button></div></div>' : ''}`
     : '<p>Δεν έχεις αποθηκεύσει τίποτα ακόμη. Πάτησε «Νέα μέτρηση» για να ξεκινήσεις, ή φέρε αρχείο KML από τις Ρυθμίσεις.</p>');
   if (!items.length) return;
-  const plain = s => s.toLocaleLowerCase('el').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-  const fill = q => {
-    const l = [...items].sort((a, b) => b.at - a.at).filter(o => plain(o.name + ' ' + o.note).includes(plain(q)));
-    $('lst').innerHTML = l.map(o => `<button class="item" data-id="${esc(o.id)}"><i style="background:${esc(o.color)};box-shadow:0 0 0 1px #0003"></i><span>${esc(o.name)}<small>${new Date(o.at).toLocaleDateString('el-GR')}</small></span><strong>${main(o)}</strong></button>`).join('') || '<p>Κανένα αποτέλεσμα.</p>';
-    each('[data-id]', d => { const o = items.find(x => x.id === d.id); fit(o.pts); detail(o.id); });
+  const mark = () => {
+    $('lst').querySelectorAll('[data-id]').forEach(b => b.setAttribute('aria-checked', sel.has(b.dataset.id)));
+    const l = items.filter(o => sel.has(o.id)), a = l.filter(o => o.type === 'area').reduce((s, o) => s + Geo.area(o.pts), 0);
+    $('lsum').textContent = l.length ? `Επιλεγμένα: ${l.length}${a ? ` (${fArea(a).join(' ')})` : ''}` : 'Πάτησε όσα θέλεις να μπουν στο αρχείο.';
+    $('lKml').disabled = $('lGj').disabled = !l.length;
+    $('lAll').textContent = shown.length && shown.every(o => sel.has(o.id)) ? 'Κανένα' : 'Όλα'; $('lAll').disabled = !shown.length;
   };
+  const fill = q => {
+    shown = [...items].sort((a, b) => b.at - a.at).filter(o => plain(o.name + ' ' + o.note).includes(plain(q)));
+    $('lst').innerHTML = shown.map(o => `<button class="item" ${picking ? 'role="checkbox" aria-checked="false"' : ''} data-id="${esc(o.id)}">${picking ? `<em>${ic('<path d="m5 12 5 5 9-10"/>')}</em>` : ''}<i style="background:${esc(o.color)};box-shadow:0 0 0 1px #0003"></i><span>${esc(o.name)}<small>${new Date(o.at).toLocaleDateString('el-GR')}</small></span><strong>${main(o)}</strong></button>`).join('') || '<p>Κανένα αποτέλεσμα.</p>';
+    each('[data-id]', d => {
+      if (picking) { if (!sel.delete(d.id)) sel.add(d.id); return mark(); }
+      const o = items.find(x => x.id === d.id); fit(o.pts); detail(o.id);
+    });
+    if (picking) mark();
+  };
+  if (picking) {
+    $('lAll').onclick = () => { const all = shown.every(o => sel.has(o.id)); shown.forEach(o => all ? sel.delete(o.id) : sel.add(o.id)); mark(); };
+    $('lBack').onclick = () => list();
+    const out = k => () => exportItems(items.filter(o => sel.has(o.id)), k);
+    $('lKml').onclick = out('kml'); $('lGj').onclick = out('geojson');
+  } else $('lPick').onclick = () => list(true);
   fill(''); if ($('lq')) $('lq').oninput = e => fill(e.target.value);
-};
+}
+$('bList').onclick = () => list();
 $('bSet').onclick = function settings() {
   const chips = (k, l) => `<div class="chips">${l.map(([v, t]) => `<button data-k="${k}" data-v="${v}" aria-pressed="${cfg[k] === v}">${t}</button>`).join('')}</div>`;
   const off = items.length ? '' : 'disabled';
@@ -258,9 +283,8 @@ $('bSet').onclick = function settings() {
     <h3>Ακρίβεια</h3><p>Το GPS του κινητού έχει συνήθως απόκλιση λίγων μέτρων. Οι μετρήσεις είναι ενδεικτικές και δεν αντικαθιστούν τοπογραφικό διάγραμμα.</p>`);
   each('[data-k]', d => { if (d.k === 'base') setBase(d.v); else { cfg.unit = d.v; saveCfg(); drawSaved(); } settings(); });
   $('sImp').onclick = () => $('file').click();
-  const day = () => { const d = new Date(); return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map(x => String(x).padStart(2, '0')).join('-'); };
-  $('sKml').onclick = () => exportFile(`stremma-${day()}.kml`, KML, Geo.toKML(items));
-  $('sGj').onclick = () => exportFile(`stremma-${day()}.geojson`, 'application/geo+json', Geo.toGeoJSON(items));
+  $('sKml').onclick = () => exportItems(items, 'kml');
+  $('sGj').onclick = () => exportItems(items, 'geojson');
 };
 $('file').onchange = async e => {
   const f = e.target.files[0]; if (!f) return;
@@ -286,7 +310,7 @@ async function keepOn(on) {
   try { const w = await navigator.wakeLock.request('screen'); if (wakeOn) wake = w; else w.release(); } catch {} finally { asking = false; }
 }
 document.addEventListener('visibilitychange', () => { if (wakeOn) keepOn(true); });
-const KML = 'application/vnd.google-earth.kml+xml', fname = s => s.replace(/[\\/:*?"<>|\x00-\x1f]+/g, '_').slice(0, 60) || 'metrisi';
+const KML = 'application/vnd.google-earth.kml+xml', GEOJSON = 'application/geo+json', fname = s => s.replace(/[\\/:*?"<>|\x00-\x1f]+/g, '_').slice(0, 60) || 'metrisi';
 function saveFile(name, mime, text) {
   if (native) return native.saveFile(name, mime, text);
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: mime })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
