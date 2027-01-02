@@ -67,3 +67,6 @@ body.measuring #toast{bottom:calc(150px + var(--b))}body.gps #toast{bottom:calc(
 #vList button{width:100%;background:none;border-radius:0;border-bottom:1px solid var(--line);justify-content:space-between;text-align:left;padding:8px 12px;font-weight:400}#vList button[aria-pressed=true]{background:var(--ink);color:#fff}
 #vList span{min-width:0;overflow-wrap:anywhere}#vList small{display:block;font-size:13px;color:var(--mute)}#vList em{font-style:normal;font-size:13px;color:var(--mute);text-align:right;flex:0 1 auto}#vList [aria-pressed=true] :is(small,em){color:#d4ded8}#vList p{padding:8px 12px}
 #vSel button{min-height:44px;background:var(--sun);font-weight:500}#vSel svg{width:18px;height:18px}.vals td+td{overflow-wrap:anywhere;padding-left:14px}
+#cDial{display:block;width:min(280px,78vw);margin:8px auto;padding:0;background:none;border-radius:50%}#cDial svg{display:block;width:100%}
+#cDial .ring{fill:#edf1ee;stroke:var(--line);stroke-width:2}#cRose path{stroke:var(--mute);stroke-width:2}#cRose .n{fill:var(--red);stroke:none}#cRose .s{fill:var(--mute);stroke:none}#cRose text{font-size:20px;font-weight:700;text-anchor:middle;fill:var(--ink)}#cDial .ptr{fill:var(--ink)}
+#cVal{text-align:center;font-size:24px;font-weight:700;font-variant-numeric:tabular-nums;margin-bottom:12px}#cMsg{min-height:68px}

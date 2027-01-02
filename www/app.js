@@ -8,6 +8,7 @@ const I = {
   undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>', redo: '<path d="m15 14 5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/>',
   bin: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>', x: '<path d="M6 6l12 12M18 6 6 18"/>',
   area: '<path d="M4 8 14 4l6 8-5 8-10-2z"/>', line: '<path d="M5 19 10 9l5 5 4-9"/>', point: '<path d="M12 21s7-6.5 7-12a7 7 0 0 0-14 0c0 5.500 7 12 7 12z"/><circle cx="12" cy="9" r="2.500"/>',
+  compass: '<circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/>',
   play: '<path d="M7 4v16l13-8z"/>', pause: '<path d="M8 5v14M16 5v14"/>'
 };
 [['bLayer', 'layers'], ['bMe', 'me'], ['bList', 'list', 'Χωράφια'], ['bNew', 'plus', 'Νέα μέτρηση'], ['bSet', 'set', 'Ρυθμίσεις'],
@@ -251,19 +252,58 @@ function detail(id) {
   const a = Geo.area(o.pts), r = (k, v, c = '') => `<tr class="${c}"><td>${k}</td><td>${v}</td></tr>`;
   const rows = o.type === 'area' ? [cfg.unit, ...Object.keys(UNITS).filter(u => u !== cfg.unit)].map((u, i) => r(i ? UNITS[u][0][0].toUpperCase() + UNITS[u][0].slice(1) : 'Εμβαδόν', fArea(a, u).join(' '), i ? '' : 'top')).join('') + r('Περίμετρος', fLen(Geo.length(o.pts, true)))
     : o.type === 'line' ? r('Απόσταση', fLen(Geo.length(o.pts)), 'top') : r('Συντεταγμένες', fPt(o.pts[0]));
-  sheet(o.name, `<table class="vals">${rows}${o.crop ? r('Καλλιέργεια', Geo.CROPS[o.crop]) : ''}${o.vars?.length ? r(o.vars.length > 1 ? 'Ποικιλίες' : 'Ποικιλία', esc(o.vars.join(', '))) : ''}${o.irr ? r('Άρδευση', Geo.IRR[o.irr]) : ''}${r('Ημερομηνία', new Date(o.at).toLocaleDateString('el-GR'))}</table>${o.note ? `<h3>Σημειώσεις</h3><p style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(o.note)}</p>` : ''}
-    <div class="acts"><button id="dShow">Στον χάρτη</button><button id="dShape">Αλλαγή σχήματος</button><button id="dInfo">Στοιχεία και ποικιλία</button><button id="dNav">Οδηγίες</button>
+  sheet(o.name, `<table class="vals">${rows}${o.crop ? r('Καλλιέργεια', Geo.CROPS[o.crop]) : ''}${o.vars?.length ? r(o.vars.length > 1 ? 'Ποικιλίες' : 'Ποικιλία', esc(o.vars.join(', '))) : ''}${o.irr ? r('Άρδευση', Geo.IRR[o.irr]) : ''}${o.dir != null ? r('Προσανατολισμός', dirText(o.dir)) : ''}${r('Ημερομηνία', new Date(o.at).toLocaleDateString('el-GR'))}</table>${o.note ? `<h3>Σημειώσεις</h3><p style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(o.note)}</p>` : ''}
+    <div class="acts">${o.type === 'line' ? '' : `<button id="dDir" class="wide">${ic(I.compass)}${o.dir != null ? 'Πυξίδα: νέα μέτρηση' : 'Πυξίδα: προσανατολισμός'}</button>`}<button id="dShow">Στον χάρτη</button><button id="dShape">Αλλαγή σχήματος</button><button id="dInfo">Στοιχεία και ποικιλία</button><button id="dNav">Οδηγίες</button>
     <button id="dKml">Αρχείο KML</button><button id="dGj">Αρχείο GeoJSON</button><button id="dText" class="wide">Κοινοποίηση</button><button id="dDel" class="red wide">Διαγραφή</button></div>`);
   $('dShow').onclick = () => { closeSheet(); fit(o.pts); };
   $('dShape').onclick = () => { start(o.type, 'tap', o.pts, o.id); fit(o.pts); };
   $('dInfo').onclick = () => form(o);
+  if ($('dDir')) $('dDir').onclick = () => compass(o);
   const c = Geo.centre(o.pts), url = q => `https://www.google.com/maps/search/?api=1&query=${q[0].toFixed(6)},${q[1].toFixed(6)}`;
   $('dNav').onclick = () => openUrl(`https://www.google.com/maps/dir/?api=1&destination=${c[0].toFixed(6)},${c[1].toFixed(6)}`);
-  $('dText').onclick = () => shareText([o.name, o.type === 'area' ? `Εμβαδόν: ${main(o)} (${fArea(a, 'm2').join(' ')})\nΠερίμετρος: ${fLen(Geo.length(o.pts, true))}` : o.type === 'line' ? 'Απόσταση: ' + main(o) : fPt(o.pts[0]), cropText(o), o.note, url(c)].filter(Boolean).join('\n'));
+  $('dText').onclick = () => shareText([o.name, o.type === 'area' ? `Εμβαδόν: ${main(o)} (${fArea(a, 'm2').join(' ')})\nΠερίμετρος: ${fLen(Geo.length(o.pts, true))}` : o.type === 'line' ? 'Απόσταση: ' + main(o) : fPt(o.pts[0]), cropText(o), o.dir != null && 'Προσανατολισμός: ' + dirText(o.dir), o.note, url(c)].filter(Boolean).join('\n'));
   $('dKml').onclick = () => shareFile(fname(o.name) + '.kml', KML, Geo.toKML([o]));
   $('dGj').onclick = () => shareFile(fname(o.name) + '.geojson', GEOJSON, Geo.toGeoJSON([o]));
   $('dDel').onclick = () => { const before = items; items = items.filter(x => x.id !== id); if (!saveItems()) { items = before; return; } closeSheet(); drawSaved();
     toast(`Διαγράφηκε: ${o.name}`, () => { items = [...items, o]; saveItems(); drawSaved(); }); };
+}
+/* ---------- πυξίδα ---------- */
+const DIRS = ['Βόρεια', 'Βορειοανατολικά', 'Ανατολικά', 'Νοτιοανατολικά', 'Νότια', 'Νοτιοδυτικά', 'Δυτικά', 'Βορειοδυτικά'];
+const dirText = d => `${DIRS[Math.round(d / 45) % 8]} (${d}°)`;
+function compass(o) {
+  let x = 0, y = 0, got = false, open = true, timer;
+  const ticks = Array.from({ length: 24 }, (_, i) => `<path d="M0-94v${i % 6 ? 7 : 12}" transform="rotate(${i * 15})"/>`).join('');
+  const save = dir => { const before = items; items = items.map(i => i.id === o.id ? { ...i, dir } : i); if (!saveItems()) { items = before; return; } stop(); detail(o.id); };
+  const stop = () => { open = false; clearTimeout(timer); removeEventListener('deviceorientationabsolute', read); removeEventListener('deviceorientation', read); };
+  const heading = () => Math.round((Math.atan2(y, x) * 180 / Math.PI + 360) % 360) % 360;
+  const say = t => { if (open) $('cMsg').textContent = t; };
+  const HOW = 'Κράτα το κινητό οριζόντιο, με το πάνω μέρος του προς τα εκεί που βλέπει το χωράφι. Πάτα την πυξίδα για αποθήκευση.';
+  function read(e) {
+    // iPhone: έτοιμη ένδειξη πυξίδας. Android: γωνία alpha, μόνο όταν μετριέται από τον βορρά.
+    const ios = Number.isFinite(e.webkitCompassHeading);
+    if (!ios && !(e.absolute && Number.isFinite(e.alpha))) return;
+    if (ios && e.webkitCompassAccuracy < 0) { if (!got) { clearTimeout(timer); say('Η πυξίδα θέλει ρύθμιση. Κούνησε το κινητό στον αέρα σε σχήμα 8.'); } return; }
+    const h = ((ios ? e.webkitCompassHeading : 360 - e.alpha) + (screen.orientation?.angle ?? window.orientation ?? 0)) * Math.PI / 180;
+    const k = got ? 0.2 : 1; x += k * (Math.cos(h) - x); y += k * (Math.sin(h) - y); // εξομάλυνση του τρέμουλου
+    if (!got) { got = true; clearTimeout(timer); $('cDial').disabled = false; }
+    const d = heading();
+    $('cRose').setAttribute('transform', `rotate(${-d})`); $('cVal').textContent = dirText(d);
+    say(ios && e.webkitCompassAccuracy > 20 ? `Χαμηλή ακρίβεια (±${Math.round(e.webkitCompassAccuracy)}°). Κούνησε το κινητό σε σχήμα 8 και μείνε μακριά από μέταλλα.` : HOW);
+  }
+  sheet('Πυξίδα', `<p id="cMsg" role="status">Περιμένω την πυξίδα…</p>
+    <button id="cDial" disabled aria-label="Αποθήκευση προσανατολισμού"><svg viewBox="-110 -110 220 220" aria-hidden="true"><circle r="96" class="ring"/><g id="cRose">${ticks}<path class="n" d="M0-58 11 0h-22z"/><path class="s" d="M0 58 11 0h-22z"/>
+      ${[['Β', 0], ['Α', 90], ['Ν', 180], ['Δ', 270]].map(([t, a]) => `<text y="-64" transform="rotate(${a})">${t}</text>`).join('')}</g><path class="ptr" d="M0-90-10-109h20z"/></svg></button>
+    <div id="cVal">–</div>${o.dir != null ? `<div class="acts"><button id="cDel" class="red wide">Σβήσιμο αποθηκευμένου: ${dirText(o.dir)}</button></div>` : ''}`, stop);
+  $('cDial').onclick = () => save(heading());
+  if ($('cDel')) $('cDel').onclick = () => save(null);
+  const listen = () => {
+    if (!open) return;
+    addEventListener('deviceorientationabsolute', read); addEventListener('deviceorientation', read);
+    timer = setTimeout(() => say('Δεν βρέθηκε πυξίδα σε αυτή τη συσκευή.'), 4000);
+  };
+  const ask = window.DeviceOrientationEvent?.requestPermission; // μόνο στο iPhone, και μόνο μετά από πάτημα
+  if (!ask) return listen();
+  ask.call(DeviceOrientationEvent).then(s => s === 'granted' ? listen() : Promise.reject()).catch(() => say('Δεν δόθηκε άδεια για την πυξίδα. Κλείσε τελείως την εφαρμογή, άνοιξέ την ξανά και πάτα «Να επιτρέπεται».'));
 }
 const plain = s => s.toLocaleLowerCase('el').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ς/g, 'σ').replace(/ı/g, 'i');
 const cropText = o => [o.crop && Geo.CROPS[o.crop] + (o.vars?.length ? ': ' + o.vars.join(', ') : ''), o.irr && Geo.IRR[o.irr]].filter(Boolean).join(' · ');
@@ -287,7 +327,7 @@ function list(picking = false) {
     $('lAll').textContent = shown.length && shown.every(o => sel.has(o.id)) ? 'Κανένα' : 'Όλα'; $('lAll').disabled = !shown.length;
   };
   const fill = q => {
-    shown = [...items].sort((a, b) => b.at - a.at).filter(o => plain(o.name + ' ' + o.note + ' ' + cropText(o) + (irrWords[o.irr] || '')).includes(plain(q)));
+    shown = [...items].sort((a, b) => b.at - a.at).filter(o => plain(o.name + ' ' + o.note + ' ' + cropText(o) + (irrWords[o.irr] || '') + (o.dir != null ? ' ' + dirText(o.dir) : '')).includes(plain(q)));
     $('lst').innerHTML = shown.map(o => `<button class="item" ${picking ? 'role="checkbox" aria-checked="false"' : ''} data-id="${esc(o.id)}">${picking ? `<em>${ic('<path d="m5 12 5 5 9-10"/>')}</em>` : ''}<i style="background:${esc(o.color)};box-shadow:0 0 0 1px #0003"></i><span>${esc(o.name)}<small>${esc(cropText(o) || new Date(o.at).toLocaleDateString('el-GR'))}</small></span><strong>${main(o)}</strong></button>`).join('') || '<p>Κανένα αποτέλεσμα.</p>';
     each('[data-id]', d => {
       if (picking) { if (!sel.delete(d.id)) sel.add(d.id); return mark(); }

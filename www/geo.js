@@ -43,11 +43,12 @@ const Geo = (() => {
   const CROPS = { olive: 'Ελιά', vine: 'Αμπέλι' };
   // άρδευση: irr = 'yes' | 'no', λείπει όταν δεν έχει δηλωθεί
   const IRR = { yes: 'Αρδευόμενο', no: 'Μη αρδευόμενο' };
-  const cropOut = o => ({ ...(o.crop ? { crop: CROPS[o.crop], variety: (o.vars || []).join('; ') } : {}), ...(o.irr ? { irrigation: IRR[o.irr] } : {}) });
+  const cropOut = o => ({ ...(o.crop ? { crop: CROPS[o.crop], variety: (o.vars || []).join('; ') } : {}), ...(o.irr ? { irrigation: IRR[o.irr] } : {}), ...(o.dir != null ? { orientation: o.dir } : {}) }); // μοίρες πυξίδας, 0 = μαγνητικός βορράς
   const cropIn = p => {
     const crop = Object.keys(CROPS).find(k => k === p.crop || CROPS[k] === p.crop);
     const irr = Object.keys(IRR).find(k => IRR[k] === p.irrigation);
-    return { ...(crop ? { crop, vars: String(p.variety || '').split(';').map(s => s.trim().slice(0, 80)).filter(Boolean) } : {}), ...(irr ? { irr } : {}) };
+    const d = String(p.orientation ?? '').trim(), dir = d && Number(d) >= 0 && Number(d) <= 360 ? Math.round(Number(d)) % 360 : null;
+    return { ...(dir != null ? { dir } : {}), ...(crop ? { crop, vars: String(p.variety || '').split(';').map(s => s.trim().slice(0, 80)).filter(Boolean) } : {}), ...(irr ? { irr } : {}) };
   };
   const toGeoJSON = items => JSON.stringify({ type: 'FeatureCollection', features: items.map(o => {
     const c = o.pts.map(q => [q[1], q[0]]);
@@ -59,7 +60,7 @@ const Geo = (() => {
     const c = o.pts.map(q => q[1].toFixed(8) + ',' + q[0].toFixed(8) + ',0'), h = o.color.slice(1), k = h.slice(4) + h.slice(2, 4) + h.slice(0, 2);
     const g = o.type === 'area' ? `<Polygon><outerBoundaryIs><LinearRing><coordinates>${[...c, c[0]].join(' ')}</coordinates></LinearRing></outerBoundaryIs></Polygon>`
       : o.type === 'line' ? `<LineString><tessellate>1</tessellate><coordinates>${c.join(' ')}</coordinates></LineString>` : `<Point><coordinates>${c[0]}</coordinates></Point>`;
-    return `<Placemark><name>${esc(o.name)}</name><description>${esc(o.note)}</description><Style><LineStyle><color>ff${k}</color><width>3</width></LineStyle><PolyStyle><color>55${k}</color></PolyStyle></Style>${o.crop || o.irr ? `<ExtendedData>${Object.entries(cropOut(o)).map(([k, v]) => `<Data name="${k}"><value>${esc(v)}</value></Data>`).join('')}</ExtendedData>` : ''}${g}</Placemark>`;
+    return `<Placemark><name>${esc(o.name)}</name><description>${esc(o.note)}</description><Style><LineStyle><color>ff${k}</color><width>3</width></LineStyle><PolyStyle><color>55${k}</color></PolyStyle></Style>${o.crop || o.irr || o.dir != null ? `<ExtendedData>${Object.entries(cropOut(o)).map(([k, v]) => `<Data name="${k}"><value>${esc(v)}</value></Data>`).join('')}</ExtendedData>` : ''}${g}</Placemark>`;
   }).join('\n') + '\n</Document></kml>';
   // Επιστρέφει {items, holes}: οι εσωτερικές τρύπες πολυγώνων δεν υποστηρίζονται και μετριούνται για προειδοποίηση
   const parse = text => {
@@ -88,7 +89,7 @@ const Geo = (() => {
       all(d, 'Placemark').forEach(m => {
         const kid = t => [...m.children].find(c => c.localName === t)?.textContent.trim();
         const p = { name: kid('name'), note: kid('description') };
-        all(m, 'Data').forEach(e => { const k = e.getAttribute('name'); if (['crop', 'variety', 'irrigation'].includes(k)) p[k] = all(e, 'value')[0]?.textContent.trim(); });
+        all(m, 'Data').forEach(e => { const k = e.getAttribute('name'); if (['crop', 'variety', 'irrigation', 'orientation'].includes(k)) p[k] = all(e, 'value')[0]?.textContent.trim(); });
         const col = all(m, 'LineStyle')[0] && all(all(m, 'LineStyle')[0], 'color')[0]?.textContent.trim();
         if (/^[0-9a-f]{8}$/i.test(col)) p.color = '#' + col.slice(6) + col.slice(4, 6) + col.slice(2, 4);
         all(m, 'Polygon').forEach(e => { const o = all(e, 'outerBoundaryIs')[0]; holes += all(e, 'innerBoundaryIs').length; if (o) add('area', co(o), p); });
