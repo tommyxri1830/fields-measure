@@ -63,3 +63,7 @@ body.measuring #toast{bottom:calc(150px + var(--b))}body.gps #toast{bottom:calc(
 .leaflet-bottom{bottom:calc(84px + var(--b))}body.measuring .leaflet-bottom{bottom:calc(140px + var(--b))}body.gps .leaflet-bottom{bottom:calc(240px + var(--b))}
 .item em{width:28px;height:28px;border:2px solid #8b9a91;border-radius:8px;flex:none;display:grid;place-items:center;color:transparent}.item[aria-checked=true] em{background:var(--ink);border-color:var(--ink);color:var(--sun)}
 #lbar{position:sticky;bottom:calc(-18px - var(--b));margin:0 -16px calc(-18px - var(--b));padding:8px 16px calc(14px + var(--b));background:#fff;border-top:1px solid var(--line)}#lbar p{margin:0 0 8px;color:var(--ink)}
+#vBox .f{margin:8px 0}#vList{max-height:264px;overflow:auto;border:1.5px solid var(--line);border-radius:12px;margin-top:8px;overscroll-behavior:contain}
+#vList button{width:100%;background:none;border-radius:0;border-bottom:1px solid var(--line);justify-content:space-between;text-align:left;padding:8px 12px;font-weight:400}#vList button[aria-pressed=true]{background:var(--ink);color:#fff}
+#vList span{min-width:0;overflow-wrap:anywhere}#vList small{display:block;font-size:13px;color:var(--mute)}#vList em{font-style:normal;font-size:13px;color:var(--mute);text-align:right;flex:0 1 auto}#vList [aria-pressed=true] :is(small,em){color:#d4ded8}#vList p{padding:8px 12px}
+#vSel button{min-height:44px;background:var(--sun);font-weight:500}#vSel svg{width:18px;height:18px}.vals td+td{overflow-wrap:anywhere;padding-left:14px}

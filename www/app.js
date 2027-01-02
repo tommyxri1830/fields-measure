@@ -203,14 +203,41 @@ $('bNew').onclick = () => {
 };
 function form(o) {
   const names = { area: 'Χωράφι', line: 'Απόσταση', point: 'Σημείο' }, def = o.name || `${names[o.type]} ${items.filter(x => x.type === o.type).length + 1}`;
-  let color = o.color;
+  let color = o.color, crop = o.crop || null, vars = { olive: [], vine: [] }, foreign = false;
+  if (crop) vars[crop] = [...(o.vars || [])];
   sheet(o.id ? 'Στοιχεία' : 'Αποθήκευση', `<label for="fN">Όνομα</label><input class="f" id="fN" maxlength="80" value="${esc(def)}">
-    <label for="fT">Σημειώσεις (καλλιέργεια, ιδιοκτήτης, ΚΑΕΚ)</label><textarea class="f" id="fT" rows="3">${esc(o.note)}</textarea>
+    ${o.type === 'line' ? '' : `<label>Καλλιέργεια</label><div class="chips">${Object.entries(Geo.CROPS).map(([k, t]) => `<button data-crop="${k}">${t}</button>`).join('')}</div>
+    <div id="vBox" hidden><label for="vq">Ποικιλία (μία ή περισσότερες)</label><div id="vSel" class="chips"></div>
+      <input class="f" id="vq" type="search" autocomplete="off" placeholder="Γράψε για αναζήτηση" maxlength="60">
+      <div class="chips" id="vTab"><button data-f="0">Ελληνικές</button><button data-f="1">Ξένες</button></div><div id="vList" tabindex="-1"></div></div>`}
+    <label for="fT">Σημειώσεις (ιδιοκτήτης, ΚΑΕΚ)</label><textarea class="f" id="fT" rows="3">${esc(o.note)}</textarea>
     <label>Χρώμα</label><div class="chips cols">${COLORS.map((c, i) => `<button data-c="${c}" style="background-color:${c}" aria-label="Χρώμα ${i + 1}" aria-pressed="${c === color}"></button>`).join('')}</div>
     <div class="acts"><button class="main wide" id="fS">Αποθήκευση</button></div>`);
   each('[data-c]', (d, b) => { color = d.c; $('sheet').querySelectorAll('[data-c]').forEach(x => x.setAttribute('aria-pressed', x === b)); });
+  if (o.type !== 'line') {
+    const drawVars = top => {
+      $('sheet').querySelectorAll('[data-crop]').forEach(b => b.setAttribute('aria-pressed', b.dataset.crop === crop));
+      $('vBox').hidden = !crop; if (!crop) return;
+      const mine = vars[crop], q = $('vq').value.trim(), k = plain(q), all = VARIETIES[crop];
+      // όνομα που αρχίζει με την αναζήτηση πρώτα, μετά όσα την περιέχουν σε όνομα, συνώνυμο, χώρα ή λατινική γραφή
+      const rank = v => { const n = plain(v.n); return n.startsWith(k) ? 0 : n.includes(k) ? 1 : plain(v.syn + ' ' + v.lat + ' ' + v.info).includes(k) ? 2 : 3; };
+      const hit = k ? all.map(v => [rank(v), v]).filter(x => x[0] < 3).sort((a, b) => a[0] - b[0]).map(x => x[1]) : all.filter(v => v.foreign === foreign), LIM = 150;
+      $('vSel').innerHTML = mine.map((n, i) => `<button data-rm="${i}" aria-label="Αφαίρεση: ${esc(n)}">${esc(n)}${ic(I.x)}</button>`).join('');
+      $('vTab').hidden = !!k; $('vTab').querySelectorAll('button').forEach(b => { b.setAttribute('aria-pressed', !!+b.dataset.f === foreign); b.textContent = `${+b.dataset.f ? 'Ξένες' : 'Ελληνικές'} (${all.filter(v => v.foreign === !!+b.dataset.f).length})`; });
+      $('vList').innerHTML = hit.slice(0, LIM).map(v => `<button data-v="${esc(v.n)}" aria-pressed="${mine.includes(v.n)}"><span>${esc(v.n)}${v.syn ? `<small>${esc(v.syn)}</small>` : ''}</span><em>${esc(v.info)}</em></button>`).join('')
+        + (hit.length > LIM ? `<p>Εμφανίζονται ${LIM} από ${hit.length}. Γράψε το όνομα για να βρεις τις υπόλοιπες.</p>` : '')
+        + (q && !all.some(v => plain(v.n) === k) ? `<button data-v="${esc(q)}"><span>Πρόσθεσε «${esc(q)}»<small>Δεν υπάρχει στη λίστα με αυτό το όνομα</small></span></button>` : '');
+      if (top) $('vList').scrollTop = 0;
+      each('[data-rm]', d => { mine.splice(+d.rm, 1); drawVars(); });
+      each('[data-v]', d => { const i = mine.indexOf(d.v); if (i < 0) { mine.push(d.v); $('vq').value = ''; } else mine.splice(i, 1); drawVars(i < 0 && !!q); });
+    };
+    each('[data-crop]', d => { crop = crop === d.crop ? null : d.crop; $('vq').value = ''; foreign = false; drawVars(true); });
+    each('[data-f]', d => { foreign = !!+d.f; drawVars(true); });
+    $('vq').oninput = () => drawVars(true);
+    drawVars();
+  }
   $('fS').onclick = () => {
-    const n = { ...o, id: o.id || Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name: $('fN').value.trim() || def, note: $('fT').value.trim(), color, at: o.at || Date.now() };
+    const n = { ...o, id: o.id || Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name: $('fN').value.trim() || def, note: $('fT').value.trim(), crop, vars: crop ? vars[crop] : [], color, at: o.at || Date.now() };
     const before = items; items = o.id ? items.map(x => x.id === o.id ? n : x) : [...items, n];
     if (!saveItems()) { items = before; return; }
     if (M) stop(); else drawSaved();
@@ -222,21 +249,22 @@ function detail(id) {
   const a = Geo.area(o.pts), r = (k, v, c = '') => `<tr class="${c}"><td>${k}</td><td>${v}</td></tr>`;
   const rows = o.type === 'area' ? [cfg.unit, ...Object.keys(UNITS).filter(u => u !== cfg.unit)].map((u, i) => r(i ? UNITS[u][0][0].toUpperCase() + UNITS[u][0].slice(1) : 'Εμβαδόν', fArea(a, u).join(' '), i ? '' : 'top')).join('') + r('Περίμετρος', fLen(Geo.length(o.pts, true)))
     : o.type === 'line' ? r('Απόσταση', fLen(Geo.length(o.pts)), 'top') : r('Συντεταγμένες', fPt(o.pts[0]));
-  sheet(o.name, `<table class="vals">${rows}${r('Ημερομηνία', new Date(o.at).toLocaleDateString('el-GR'))}</table>${o.note ? `<h3>Σημειώσεις</h3><p style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(o.note)}</p>` : ''}
-    <div class="acts"><button id="dShow">Στον χάρτη</button><button id="dShape">Αλλαγή σχήματος</button><button id="dInfo">Όνομα και χρώμα</button><button id="dNav">Οδηγίες</button>
+  sheet(o.name, `<table class="vals">${rows}${o.crop ? r('Καλλιέργεια', Geo.CROPS[o.crop]) : ''}${o.vars?.length ? r(o.vars.length > 1 ? 'Ποικιλίες' : 'Ποικιλία', esc(o.vars.join(', '))) : ''}${r('Ημερομηνία', new Date(o.at).toLocaleDateString('el-GR'))}</table>${o.note ? `<h3>Σημειώσεις</h3><p style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(o.note)}</p>` : ''}
+    <div class="acts"><button id="dShow">Στον χάρτη</button><button id="dShape">Αλλαγή σχήματος</button><button id="dInfo">Στοιχεία και ποικιλία</button><button id="dNav">Οδηγίες</button>
     <button id="dKml">Αρχείο KML</button><button id="dGj">Αρχείο GeoJSON</button><button id="dText" class="wide">Κοινοποίηση</button><button id="dDel" class="red wide">Διαγραφή</button></div>`);
   $('dShow').onclick = () => { closeSheet(); fit(o.pts); };
   $('dShape').onclick = () => { start(o.type, 'tap', o.pts, o.id); fit(o.pts); };
   $('dInfo').onclick = () => form(o);
   const c = Geo.centre(o.pts), url = q => `https://www.google.com/maps/search/?api=1&query=${q[0].toFixed(6)},${q[1].toFixed(6)}`;
   $('dNav').onclick = () => openUrl(`https://www.google.com/maps/dir/?api=1&destination=${c[0].toFixed(6)},${c[1].toFixed(6)}`);
-  $('dText').onclick = () => shareText([o.name, o.type === 'area' ? `Εμβαδόν: ${main(o)} (${fArea(a, 'm2').join(' ')})\nΠερίμετρος: ${fLen(Geo.length(o.pts, true))}` : o.type === 'line' ? 'Απόσταση: ' + main(o) : fPt(o.pts[0]), o.note, url(c)].filter(Boolean).join('\n'));
+  $('dText').onclick = () => shareText([o.name, o.type === 'area' ? `Εμβαδόν: ${main(o)} (${fArea(a, 'm2').join(' ')})\nΠερίμετρος: ${fLen(Geo.length(o.pts, true))}` : o.type === 'line' ? 'Απόσταση: ' + main(o) : fPt(o.pts[0]), cropText(o), o.note, url(c)].filter(Boolean).join('\n'));
   $('dKml').onclick = () => shareFile(fname(o.name) + '.kml', KML, Geo.toKML([o]));
   $('dGj').onclick = () => shareFile(fname(o.name) + '.geojson', GEOJSON, Geo.toGeoJSON([o]));
   $('dDel').onclick = () => { const before = items; items = items.filter(x => x.id !== id); if (!saveItems()) { items = before; return; } closeSheet(); drawSaved();
     toast(`Διαγράφηκε: ${o.name}`, () => { items = [...items, o]; saveItems(); drawSaved(); }); };
 }
-const plain = s => s.toLocaleLowerCase('el').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+const plain = s => s.toLocaleLowerCase('el').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ς/g, 'σ').replace(/ı/g, 'i');
+const cropText = o => o.crop ? Geo.CROPS[o.crop] + (o.vars?.length ? ': ' + o.vars.join(', ') : '') : '';
 const today = () => { const d = new Date(); return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map(x => String(x).padStart(2, '0')).join('-'); };
 const exportItems = (l, kind) => { const n = l.length === 1 ? fname(l[0].name) : `stremma-${today()}`; return kind === 'kml' ? exportFile(n + '.kml', KML, Geo.toKML(l)) : exportFile(n + '.geojson', GEOJSON, Geo.toGeoJSON(l)); };
 function list(picking = false) {
@@ -244,7 +272,7 @@ function list(picking = false) {
   let shown = [];
   sheet(picking ? 'Επιλογή για εξαγωγή' : 'Τα χωράφια μου', items.length ? `${picking ? '' : `<p>Σύνολο έκτασης: <b>${fArea(sum).join(' ')}</b></p>`}
     <div class="acts" style="margin:0 0 10px">${picking ? '<button id="lAll">Όλα</button><button id="lBack">Πίσω στη λίστα</button>' : '<button id="lPick" class="wide">Επιλογή για εξαγωγή</button>'}</div>
-    ${items.length > 6 ? '<input class="f" id="lq" type="search" placeholder="Αναζήτηση στο όνομα ή στις σημειώσεις" aria-label="Αναζήτηση">' : ''}<div id="lst"></div>
+    ${items.length > 6 ? '<input class="f" id="lq" type="search" placeholder="Αναζήτηση: όνομα, ποικιλία, σημειώσεις" aria-label="Αναζήτηση">' : ''}<div id="lst"></div>
     ${picking ? '<div id="lbar"><p id="lsum" aria-live="polite"></p><div class="row"><button id="lKml">Αρχείο KML</button><button id="lGj" class="main">Αρχείο GeoJSON</button></div></div>' : ''}`
     : '<p>Δεν έχεις αποθηκεύσει τίποτα ακόμη. Πάτησε «Νέα μέτρηση» για να ξεκινήσεις, ή φέρε αρχείο KML από τις Ρυθμίσεις.</p>');
   if (!items.length) return;
@@ -256,8 +284,8 @@ function list(picking = false) {
     $('lAll').textContent = shown.length && shown.every(o => sel.has(o.id)) ? 'Κανένα' : 'Όλα'; $('lAll').disabled = !shown.length;
   };
   const fill = q => {
-    shown = [...items].sort((a, b) => b.at - a.at).filter(o => plain(o.name + ' ' + o.note).includes(plain(q)));
-    $('lst').innerHTML = shown.map(o => `<button class="item" ${picking ? 'role="checkbox" aria-checked="false"' : ''} data-id="${esc(o.id)}">${picking ? `<em>${ic('<path d="m5 12 5 5 9-10"/>')}</em>` : ''}<i style="background:${esc(o.color)};box-shadow:0 0 0 1px #0003"></i><span>${esc(o.name)}<small>${new Date(o.at).toLocaleDateString('el-GR')}</small></span><strong>${main(o)}</strong></button>`).join('') || '<p>Κανένα αποτέλεσμα.</p>';
+    shown = [...items].sort((a, b) => b.at - a.at).filter(o => plain(o.name + ' ' + o.note + ' ' + cropText(o)).includes(plain(q)));
+    $('lst').innerHTML = shown.map(o => `<button class="item" ${picking ? 'role="checkbox" aria-checked="false"' : ''} data-id="${esc(o.id)}">${picking ? `<em>${ic('<path d="m5 12 5 5 9-10"/>')}</em>` : ''}<i style="background:${esc(o.color)};box-shadow:0 0 0 1px #0003"></i><span>${esc(o.name)}<small>${esc(cropText(o) || new Date(o.at).toLocaleDateString('el-GR'))}</small></span><strong>${main(o)}</strong></button>`).join('') || '<p>Κανένα αποτέλεσμα.</p>';
     each('[data-id]', d => {
       if (picking) { if (!sel.delete(d.id)) sel.add(d.id); return mark(); }
       const o = items.find(x => x.id === d.id); fit(o.pts); detail(o.id);
@@ -280,7 +308,8 @@ $('bSet').onclick = function settings() {
     <h3>Χάρτης</h3>${chips('base', [['sat', 'Δορυφορικός'], ['osm', 'Δρόμοι']])}
     <h3>Αρχεία και αντίγραφο ασφαλείας</h3><div class="acts" style="margin:0"><button id="sImp" class="wide">Εισαγωγή KML ή GeoJSON</button><button id="sKml" ${off}>Όλα σε KML</button><button id="sGj" ${off}>Όλα σε GeoJSON</button></div>
     <p>Οι μετρήσεις μένουν μόνο στο κινητό σου. Αν σβήσεις την εφαρμογή, χάνονται, οπότε κράτα αντίγραφο GeoJSON.</p>
-    <h3>Ακρίβεια</h3><p>Το GPS του κινητού έχει συνήθως απόκλιση λίγων μέτρων. Οι μετρήσεις είναι ενδεικτικές και δεν αντικαθιστούν τοπογραφικό διάγραμμα.</p>`);
+    <h3>Ακρίβεια</h3><p>Το GPS του κινητού έχει συνήθως απόκλιση λίγων μέτρων. Οι μετρήσεις είναι ενδεικτικές και δεν αντικαθιστούν τοπογραφικό διάγραμμα.</p>
+    <h3>Πηγές ποικιλιών</h3><p>Ελληνικές αμπέλου: Εθνικός Κατάλογος (ΦΕΚ 1196/Β/2022, 2265/Β/2025). Ελληνικές ελιάς: Γεωπονικό Πανεπιστήμιο Αθηνών. Ξένες: τα ίδια ΦΕΚ, Διεθνές Συμβούλιο Ελαιοκομίας, Wikipedia (CC BY-SA 4.0), Wikidata.</p>`);
   each('[data-k]', d => { if (d.k === 'base') setBase(d.v); else { cfg.unit = d.v; saveCfg(); drawSaved(); } settings(); });
   $('sImp').onclick = () => $('file').click();
   $('sKml').onclick = () => exportItems(items, 'kml');
