@@ -48,7 +48,7 @@ map.on('moveend', () => { const c = map.getCenter(); cfg.view = [[c.lat, c.lng],
 const saved = L.layerGroup().addTo(map), draft = L.layerGroup().addTo(map), handles = L.layerGroup().addTo(map);
 const icon = (cls, size, html = '') => L.divIcon({ className: cls, iconSize: [size, size], html });
 const fit = pts => { if (pts.length === 1) map.setView(pts[0], Math.max(map.getZoom(), 17)); else map.fitBounds(pts, { paddingTopLeft: [40, 120], paddingBottomRight: [60, 200], maxZoom: 19 }); };
-// Φίλτρο χάρτη: πρώτα ΑΦΜ, μετά καλλιέργεια μέσα σε αυτά τα ΑΦΜ, μετά επίσκεψη. Κενή λίστα = όλα, '' = χωρίς τιμή.
+// Φίλτρο, κοινό για χάρτη και λίστα: πρώτα ΑΦΜ, μετά καλλιέργεια μέσα σε αυτά τα ΑΦΜ, μετά επίσκεψη. Κενή λίστα = όλα, '' = χωρίς τιμή.
 const Filter = (() => {
   let peek = null; // χωράφι που άνοιξε από τη λίστα φαίνεται, ακόμη κι αν το κρύβει το φίλτρο
   const A = o => o.afm || '', C = o => o.crop || '', name = { afm: v => v ? 'ΑΦΜ ' + v : 'Χωρίς ΑΦΜ', crop: v => Geo.CROPS[v] || 'Χωρίς καλλιέργεια', see: v => ({ all: 'Όλα', todo: 'Απομένουν', seen: 'Τα είδα' })[v] }, sees = (v, o) => v === 'all' || !!o.seen === (v === 'seen');
@@ -59,17 +59,20 @@ const Filter = (() => {
     const crop = list(cfg.fCrop).filter(v => inA.some(o => C(o) === v)); const inC = crop.length ? inA.filter(o => crop.includes(C(o))) : inA, see = ['todo', 'seen'].includes(cfg.fSee) ? cfg.fSee : 'all'; return { afm, crop, see, inA, inC, out: inC.filter(o => sees(see, o)) };
   };
   let cur = null;
+  const label = s => [...s.afm.map(name.afm), ...s.crop.map(name.crop), ...(s.see === 'all' ? [] : [name.see(s.see)])].join(', ');
+  const setSee = v => { cfg.fSee = v; peek = null; saveCfg(); drawSaved(); };
   const bar = () => {
     cur = state(); const on = items.length > 0 && (cur.afm.length + cur.crop.length > 0 || cur.see !== 'all'), b = $('fBar'); cur.ids = new Set(cur.out.map(o => o.id));
     $('bFilter').classList.toggle('on', on); $('bFilter').setAttribute('aria-pressed', on); b.hidden = !on || !!M;
-    if (on) b.innerHTML = `<span><b>Στον χάρτη ${cur.out.length} από ${items.length}</b><small>${esc([...cur.afm.map(name.afm), ...cur.crop.map(name.crop), ...(cur.see === 'all' ? [] : [name.see(cur.see)])].join(', '))}</small></span><i>Όλα</i>`;
+    if (on) b.innerHTML = `<span><b>Στον χάρτη ${cur.out.length} από ${items.length}</b><small>${esc(label(cur))}</small></span><i>Όλα</i>`;
   };
   const shows = o => cur.ids.has(o.id) || o.id === peek;
   const reveal = id => { if (cur.ids.has(id) || peek === id || !items.some(o => o.id === id)) return; peek = id; drawSaved(); };
   const clear = () => { peek = null; cfg.fAfm = []; cfg.fCrop = []; cfg.fSee = 'all'; saveCfg(); drawSaved(); };
   const drop = id => { if (peek === id) peek = null; };
-  function open() {
-    sheet('Φίλτρο χάρτη', items.length ? `<h3>1. ΑΦΜ καλλιεργητή</h3><input class="f" id="fq" type="search" inputmode="numeric" placeholder="Αναζήτηση ΑΦΜ" aria-label="Αναζήτηση ΑΦΜ" hidden><div class="chips" id="fAl"></div><h3>2. Καλλιέργεια</h3><div class="chips" id="fCl"></div><h3>3. Επίσκεψη</h3><div class="chips" id="fSl"></div>
+  // back: από τη λίστα, το φίλτρο γυρίζει πίσω σε αυτήν αντί για τον χάρτη
+  function open(back) {
+    sheet('Φίλτρο', items.length ? `<h3>1. ΑΦΜ καλλιεργητή</h3><input class="f" id="fq" type="search" inputmode="numeric" placeholder="Αναζήτηση ΑΦΜ" aria-label="Αναζήτηση ΑΦΜ" hidden><div class="chips" id="fAl"></div><h3>2. Καλλιέργεια</h3><div class="chips" id="fCl"></div><h3>3. Επίσκεψη</h3><div class="chips" id="fSl"></div>
       <div class="acts"><button id="fAll">Καθάρισμα</button><button id="fGo" class="main"></button></div>` : '<p>Δεν έχεις αποθηκεύσει χωράφια ακόμη.</p>');
     if (!items.length) return;
     const vals = [...new Set([...items].sort((a, b) => b.at - a.at).map(A))].sort((a, b) => !a - !b); $('fq').hidden = vals.length <= 8;
@@ -79,18 +82,18 @@ const Filter = (() => {
       $('fAl').innerHTML = vals.filter(v => !q || v.includes(q) || afm.includes(v)).map(v => chip('afm', v, afm.includes(v), items.filter(o => A(o) === v).length)).join('');
       $('fCl').innerHTML = [...Object.keys(Geo.CROPS), ''].map(v => [v, inA.filter(o => C(o) === v).length]).filter(x => x[1]).map(([v, n]) => chip('crop', v, crop.includes(v), n)).join('');
       $('fSl').innerHTML = ['all', 'todo', 'seen'].map(v => chip('see', v, see === v, inC.filter(o => sees(v, o)).length)).join('');
-      $('fAll').disabled = !afm.length && !crop.length && see === 'all'; $('fGo').disabled = !out.length; $('fGo').textContent = `Εμφάνιση ${out.length} από ${items.length}`;
+      $('fAll').disabled = !afm.length && !crop.length && see === 'all'; $('fGo').disabled = !out.length && !back; $('fGo').textContent = `Εμφάνιση ${out.length} από ${items.length}`;
       each('[data-k]', d => {
-        if (d.k === 'see') { cfg.fSee = d.v; peek = null; saveCfg(); drawSaved(); return draw(); }
+        if (d.k === 'see') { setSee(d.v); return draw(); }
         const now = state(), l = d.k === 'afm' ? now.afm : now.crop, next = l.includes(d.v) ? l.filter(x => x !== d.v) : [...l, d.v];
         cfg.fAfm = d.k === 'afm' ? next : now.afm; cfg.fCrop = d.k === 'crop' ? next : now.crop; cfg.fCrop = state().crop; peek = null; saveCfg(); drawSaved(); draw();
       });
     };
     $('fq').oninput = draw; $('fAll').onclick = () => { clear(); $('fq').value = ''; draw(); };
-    $('fGo').onclick = () => { const l = state().out; closeSheet(); fit(l.flatMap(o => o.pts)); };
+    $('fGo').onclick = () => { if (back) return back(); const l = state().out; closeSheet(); fit(l.flatMap(o => o.pts)); };
     draw();
   }
-  return { bar, shows, reveal, drop, clear, open };
+  return { bar, shows, reveal, drop, clear, open, state, label, setSee };
 })();
 function drawSaved() {
   saved.clearLayers(); Filter.bar();
@@ -322,13 +325,13 @@ function form(o) {
   };
 }
 /* ---------- επισκέψεις ---------- */
-let see = 'all', near = null; // φίλτρο της λίστας, και θέση για ταξινόμηση
+let near = null; // θέση για ταξινόμηση της λίστας
 const seenText = t => new Date(t).toLocaleString('el-GR', { day: 'numeric', month: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 // Σημειώνει ή ξεσημειώνει. after: ξαναζωγραφίζει την οθόνη που είναι ανοιχτή
 function markSeen(id, after) {
   const was = items.find(x => x.id === id)?.seen, set = v => { const before = items; items = items.map(x => { if (x.id !== id) return x; const { seen, ...r } = x; return v ? { ...r, seen: v } : r; }); if (!saveItems()) { items = before; return false; } Filter.drop(id); drawSaved(); return true; };
   if (!set(was ? null : Math.floor(Date.now() / 1000) * 1000)) return;
-  after(); const left = items.filter(o => !o.seen).length, sh = $('sheet').firstChild;
+  after(); const left = Filter.state().inC.filter(o => !o.seen).length, sh = $('sheet').firstChild;
   toast(was ? 'Βγήκε το σημάδι.' : left ? `Το είδες. Απομένουν ${left}.` : 'Το είδες. Τα είδες όλα!', () => { if (set(was) && !$('sheet').hidden && $('sheet').firstChild.textContent === sh.textContent) after(); });
 }
 function detail(id, reveal = true) {
@@ -397,11 +400,11 @@ const cropText = o => [o.crop && Geo.CROPS[o.crop] + (o.vars?.length ? ': ' + o.
 const irrWords = { yes: ' ποτιστικό', no: ' ξηρικό' }; // όπως το λένε συνήθως, για την αναζήτηση
 const today = () => { const d = new Date(); return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map(x => String(x).padStart(2, '0')).join('-'); };
 const exportItems = (l, kind) => { const n = l.length === 1 ? fname(l[0].name) : `dma-${today()}`; return kind === 'kml' ? exportFile(n + '.kml', KML, Geo.toKML(l)) : exportFile(n + '.geojson', GEOJSON, Geo.toGeoJSON(l)); };
-function list(picking = false) {
-  const sum = items.filter(o => o.type === 'area').reduce((s, o) => s + Geo.area(o.pts), 0), sel = new Set();
+function list(picking = false, sel = new Set()) {
   let shown = [];
-  sheet(picking ? 'Επιλογή για εξαγωγή' : 'Τα χωράφια μου', items.length ? `${picking ? '' : `<p>Σύνολο έκτασης: <b>${fArea(sum).join(' ')}</b></p>`}
+  sheet(picking ? 'Επιλογή για εξαγωγή' : 'Τα χωράφια μου', items.length ? `${picking ? '' : `<p>Σύνολο έκτασης: <b id="lTot"></b></p>`}
     <div class="acts" style="margin:0 0 10px">${picking ? '<button id="lAll">Όλα</button><button id="lBack">Πίσω στη λίστα</button>' : '<button id="lPick" class="wide">Επιλογή για εξαγωγή</button>'}</div>
+    <div class="row" id="lFr"><button id="lFil"></button><button id="lFx" aria-label="Καθάρισμα φίλτρου">${ic(I.x)}</button></div>
     <div class="chips" id="lSee">${['all', 'todo', 'seen'].map(k => `<button data-see="${k}"></button>`).join('')}</div>${picking ? '' : '<div class="chips" id="lMore"><button id="lNear">Πρώτα τα κοντινά</button><button id="lNew">Νέος γύρος</button></div>'}
     ${items.length > 6 ? '<input class="f" id="lq" type="search" placeholder="Αναζήτηση: όνομα, ΑΦΜ, ποικιλία" aria-label="Αναζήτηση">' : ''}<div id="lst"></div>
     ${picking ? '<div id="lbar"><p id="lsum" aria-live="polite"></p><div class="row"><button id="lKml">Αρχείο KML</button><button id="lGj" class="main">Αρχείο GeoJSON</button></div></div>' : ''}`
@@ -416,10 +419,11 @@ function list(picking = false) {
     $('lAll').textContent = shown.length && shown.every(o => sel.has(o.id)) ? 'Κανένα' : 'Όλα'; $('lAll').disabled = !shown.length;
   };
   const fill = (q = $('lq')?.value || '') => {
-    const nSeen = items.filter(o => o.seen).length, me = pos?.q || near, far = new Map(near && me ? items.map(o => [o.id, Geo.dist(me, Geo.centre(o.pts))]) : []);
-    $('lSee').querySelectorAll('button').forEach(b => { const k = b.dataset.see; b.textContent = { all: `Όλα (${items.length})`, todo: `Απομένουν (${items.length - nSeen})`, seen: `Τα είδα (${nSeen})` }[k]; b.setAttribute('aria-pressed', k === see); });
-    if (!picking) { $('lNew').hidden = !nSeen; $('lNear').setAttribute('aria-pressed', !!near); }
-    shown = [...items].sort((a, b) => far.size ? far.get(a.id) - far.get(b.id) : b.at - a.at).filter(o => (see === 'all' || !!o.seen === (see === 'seen')) && plain(o.name + ' ' + (o.kaek || '') + ' ' + o.note + ' ' + (o.afm || '') + ' ' + cropText(o) + (irrWords[o.irr] || '') + (o.dir != null ? ' ' + dirText(o.dir) : '')).includes(plain(q)));
+    const F = Filter.state(), see = F.see, n = F.inC.length, nSeen = F.inC.filter(o => o.seen).length, on = F.afm.length + F.crop.length > 0, me = pos?.q || near, far = new Map(near && me ? items.map(o => [o.id, Geo.dist(me, Geo.centre(o.pts))]) : []);
+    $('lSee').querySelectorAll('button').forEach(b => { const k = b.dataset.see; b.textContent = { all: `Όλα (${n})`, todo: `Απομένουν (${n - nSeen})`, seen: `Τα είδα (${nSeen})` }[k]; b.setAttribute('aria-pressed', k === see); });
+    $('lFil').innerHTML = `${ic(I.filter)}<span>${on ? esc(Filter.label({ ...F, see: 'all' })) : 'Φίλτρο: ΑΦΜ, καλλιέργεια'}</span>`; $('lFil').classList.toggle('on', on); $('lFx').hidden = !on;
+    if (!picking) { $('lTot').textContent = fArea(F.out.filter(o => o.type === 'area').reduce((s, o) => s + Geo.area(o.pts), 0)).join(' '); $('lNew').hidden = !nSeen; $('lNear').setAttribute('aria-pressed', !!near); }
+    shown = [...F.out].sort((a, b) => far.size ? far.get(a.id) - far.get(b.id) : b.at - a.at).filter(o => plain(o.name + ' ' + (o.kaek || '') + ' ' + o.note + ' ' + (o.afm || '') + ' ' + cropText(o) + (irrWords[o.irr] || '') + (o.dir != null ? ' ' + dirText(o.dir) : '')).includes(plain(q)));
     // ομάδες ανά ΑΦΜ: πρώτα όποια έχει την πιο πρόσφατη μέτρηση, τελευταία όσα δεν έχουν ΑΦΜ
     const keys = [...new Set(shown.map(o => o.afm || ''))].sort((a, b) => !a - !b), tick = `<em>${ic('<path d="m5 12 5 5 9-10"/>')}</em>`;
     const head = k => {
@@ -429,7 +433,7 @@ function list(picking = false) {
     const sub = o => [far.size && fLen(far.get(o.id)), far.size && o.afm && 'ΑΦΜ ' + o.afm, // με σειρά απόστασης δεν μπαίνουν ομάδες
       cropText(o) || new Date(o.at).toLocaleDateString('el-GR')].filter(Boolean).join(' · ');
     const row = o => `<div class="ln"><button class="item" ${picking ? 'role="checkbox" aria-checked="false"' : ''} data-id="${esc(o.id)}">${picking ? tick : ''}<i style="background:${esc(o.color)};box-shadow:0 0 0 1px #0003"></i><span>${esc(o.name)}<small>${esc(sub(o))}</small></span><strong>${main(o)}</strong></button>${picking ? (o.seen ? `<span class="ok" aria-label="Το είδα">${ic(I.ok)}</span>` : '') : `<button class="ok" data-s="${esc(o.id)}" aria-pressed="${!!o.seen}" aria-label="Το είδα: ${esc(o.name)}">${ic(I.ok)}</button>`}</div>`;
-    $('lst').innerHTML = (far.size ? shown.map(row) : keys.map(k => (items.some(o => o.afm) ? head(k) : '') + shown.filter(o => (o.afm || '') === k).map(row).join(''))).join('') || `<p>${q ? 'Κανένα αποτέλεσμα.' : see === 'todo' ? 'Τα είδες όλα.' : 'Δεν έχεις σημειώσει κανένα ακόμη. Πάτα το ✓ δίπλα σε ένα χωράφι.'}</p>`;
+    $('lst').innerHTML = (far.size ? shown.map(row) : keys.map(k => (items.some(o => o.afm) ? head(k) : '') + shown.filter(o => (o.afm || '') === k).map(row).join(''))).join('') || `<p>${q ? (on || see !== 'all' ? 'Κανένα αποτέλεσμα με αυτό το φίλτρο.' : 'Κανένα αποτέλεσμα.') : see === 'todo' ? 'Τα είδες όλα.' : 'Δεν έχεις σημειώσει κανένα ακόμη. Πάτα το ✓ δίπλα σε ένα χωράφι.'}</p>`;
     each('[data-s]', d => markSeen(d.s, () => { if ($('lst')) fill(); }));
     each('[data-g]', d => { const g = shown.filter(o => (o.afm || '') === d.g), all = g.every(o => sel.has(o.id)); g.forEach(o => all ? sel.delete(o.id) : sel.add(o.id)); mark(); });
     each('[data-id]', d => {
@@ -453,11 +457,12 @@ function list(picking = false) {
       navigator.geolocation.getCurrentPosition(p => done([p.coords.latitude, p.coords.longitude]), e => { done(null); toast(e.code === 1 ? 'Δεν δόθηκε άδεια τοποθεσίας. Δώσε την από τις ρυθμίσεις του κινητού.' : 'Δεν βρέθηκε η θέση σου. Δοκίμασε σε ανοιχτό χώρο.'); }, { enableHighAccuracy: true, maximumAge: 30000, timeout: 15000 });
     };
     $('lNew').onclick = () => {
-      const marks = new Map(items.filter(o => o.seen).map(o => [o.id, o.seen])), before = items; items = items.map(({ seen, ...r }) => r); if (!saveItems()) { items = before; return; }
-      see = 'all'; if (cfg.fSee === 'seen') { cfg.fSee = 'all'; saveCfg(); } drawSaved(); fill(); toast(`Νέος γύρος: καθάρισαν ${marks.size} σημάδια.`, () => { items = items.map(o => marks.has(o.id) && !o.seen ? { ...o, seen: marks.get(o.id) } : o); saveItems(); drawSaved(); if ($('lNew') && !$('sheet').hidden) fill(); });
+      const marks = new Map(Filter.state().inC.filter(o => o.seen).map(o => [o.id, o.seen])), before = items; items = items.map(o => { if (!marks.has(o.id)) return o; const { seen, ...r } = o; return r; }); if (!saveItems()) { items = before; return; }
+      Filter.setSee('all'); fill(); toast(`Νέος γύρος: καθάρισαν ${marks.size} σημάδια.`, () => { items = items.map(o => marks.has(o.id) && !o.seen ? { ...o, seen: marks.get(o.id) } : o); saveItems(); drawSaved(); if ($('lNew') && !$('sheet').hidden) fill(); });
     };
   }
-  each('[data-see]', d => { see = d.see; fill(); });
+  each('[data-see]', d => { Filter.setSee(d.see); fill(); });
+  $('lFil').onclick = () => Filter.open(() => list(picking, sel)); $('lFx').onclick = () => { cfg.fAfm = []; cfg.fCrop = []; Filter.setSee(cfg.fSee); fill(); };
   fill(); if ($('lq')) $('lq').oninput = () => fill();
 }
 $('bList').onclick = () => list();
@@ -541,7 +546,7 @@ window.onBack = () => { // true: το χειρίστηκε η σελίδα
 };
 $('bLayer').onclick = () => { setBase(cfg.base === 'sat' ? 'osm' : 'sat'); Kaek.draw(); };
 matchMedia('(prefers-color-scheme:dark)').addEventListener('change', () => { setTheme(); Kaek.draw(); });
-$('bFilter').onclick = Filter.open; $('fBar').onclick = e => e.target.closest('i') ? Filter.clear() : Filter.open();
+$('bFilter').onclick = () => Filter.open(); $('fBar').onclick = e => e.target.closest('i') ? Filter.clear() : Filter.open();
 $('bKaek').onclick = Kaek.toggle; Kaek.button();
 setBase(cfg.base); drawSaved(); Kaek.draw();
 Photos.purge();
