@@ -29,10 +29,28 @@ const Photos = (() => {
   };
   const draw = (img, max) => {
     const w = img.naturalWidth || img.width, h = img.naturalHeight || img.height, k = Math.min(1, max / Math.max(w, h)), c = document.createElement('canvas');
-    c.width = Math.round(w * k); c.height = Math.round(h * k); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); return c;
+    c.width = Math.round(w * k); c.height = Math.round(h * k); c.getContext('2d', { willReadFrequently: true }).drawImage(img, 0, 0, c.width, c.height); return c; // στη μνήμη και όχι στην κάρτα γραφικών, που αδειάζει όταν ανοίγει η κάμερα
+  };
+  // Κενός καμβάς (ή τελείως μαύρος) σημαίνει ότι το κινητό δεν ζωγράφισε τη φωτογραφία
+  const blank = c => {
+    const s = document.createElement('canvas'); s.width = s.height = 16; const x = s.getContext('2d', { willReadFrequently: true }); x.drawImage(c, 0, 0, 16, 16);
+    const d = x.getImageData(0, 0, 16, 16).data; for (let i = 0; i < d.length; i += 4) if (d[i] + d[i + 1] + d[i + 2] > 6) return false;
+    return true;
+  };
+  // Διαβάζει αμέσως το αρχείο της κάμερας και δοκιμάζει τρεις τρόπους, με έλεγχο ότι βγήκε εικόνα
+  const picture = async f => {
+    const blob = new Blob([await f.arrayBuffer()], { type: f.type || 'image/jpeg' });
+    const viaImg = async src => { const i = new Image(); await new Promise((ok, no) => { i.onload = ok; i.onerror = no; i.src = src; }); await i.decode?.().catch(() => {}); return draw(i, 2048); };
+    const ways = [
+      async () => { const u = URL.createObjectURL(blob); try { return await viaImg(u); } finally { URL.revokeObjectURL(u); } },
+      async () => { const b = await createImageBitmap(blob, { imageOrientation: 'from-image' }); try { return draw(b, 2048); } finally { b.close(); } },
+      () => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(blob); }).then(viaImg)
+    ];
+    for (const w of ways) { try { const c = await w(); if (!blank(c)) return c; } catch {} await new Promise(r => setTimeout(r, 250)); }
+    throw Error('blank');
   };
   const stamp = (c, l) => {
-    const x = c.getContext('2d'), font = (s, i) => `${i < 3 ? 600 : 400} ${s}px system-ui,sans-serif`;
+    const x = c.getContext('2d', { willReadFrequently: true }), font = (s, i) => `${i < 3 ? 600 : 400} ${s}px system-ui,sans-serif`;
     let s = Math.min(c.width, c.height) / 24; const pad = s * 0.7, room = c.width - 2 * pad;
     // το μέγεθος το ορίζουν οι γραμμές με τα στοιχεία, ένα μακρύ όνομα κόβεται
     const widest = Math.max(...l.slice(1).map((t, i) => { x.font = font(s, i + 1); return x.measureText(t).width; }));
@@ -47,13 +65,11 @@ const Photos = (() => {
     cam.onchange = async () => {
       const f = cam.files[0]; if (!f) return;
       if (f.lastModified > 1e12 && f.lastModified < t0 - 6e5) return toast('Αυτή η φωτογραφία είναι παλιά και η ημερομηνία θα έβγαινε λάθος. Βγάλε καινούρια με την κάμερα.');
-      const at = Date.now(), url = URL.createObjectURL(f);
+      const at = Date.now();
       sheet('Φωτογραφία', '<p id="pWait" role="status">Βρίσκω τη θέση σου με GPS. Μείνε στο σημείο λίγα δευτερόλεπτα…</p>'); const wait = $('pWait');
       const watching = () => wait.isConnected && !$('sheet').hidden;
       try {
-        const img = new Image(); img.src = url;
-        const [loc] = await Promise.all([locate(), img.decode()]);
-        const c = draw(img, 2048), q = loc ? loc.q : Geo.centre(o.pts);
+        const [loc, c] = await Promise.all([locate(), picture(f)]), q = loc ? loc.q : Geo.centre(o.pts);
         stamp(c, lines(o.name, at, q, loc ? loc.acc : null));
         const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.85)); if (!blob) throw Error('jpeg');
         const p = { id: at.toString(36) + Math.random().toString(36).slice(2, 6), item: o.id, at, q, acc: loc ? loc.acc : null, thumb: draw(c, 320).toDataURL('image/jpeg', 0.7) }, buf = await blob.arrayBuffer();
@@ -61,9 +77,9 @@ const Photos = (() => {
         navigator.storage?.persist?.().catch(() => {});
         if (watching()) view(o, p); else toast('Η φωτογραφία αποθηκεύτηκε.');
       } catch (e) {
-        const t = e?.name === 'QuotaExceededError' ? 'Η φωτογραφία δεν αποθηκεύτηκε: δεν υπάρχει χώρος στο κινητό.' : 'Η φωτογραφία δεν αποθηκεύτηκε. Δοκίμασε ξανά.';
+        const t = e?.name === 'QuotaExceededError' ? 'Η φωτογραφία δεν αποθηκεύτηκε: δεν υπάρχει χώρος στο κινητό.' : e?.message === 'blank' ? 'Η φωτογραφία ήρθε μαύρη από την κάμερα και δεν αποθηκεύτηκε. Κλείσε τελείως την εφαρμογή, άνοιξέ την και δοκίμασε ξανά.' : 'Η φωτογραφία δεν αποθηκεύτηκε. Δοκίμασε ξανά.';
         if (watching()) wait.textContent = t; else toast(t);
-      } finally { URL.revokeObjectURL(url); }
+      }
     };
     cam.click();
   }
