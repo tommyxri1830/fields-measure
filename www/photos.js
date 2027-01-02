@@ -142,5 +142,5 @@ const Photos = (() => {
       store('trash', []);
     } catch {}
   };
-  return { take, fromLibrary, show, trash, untrash, purge };
+  return { op, take, fromLibrary, show, trash, untrash, purge };
 })();

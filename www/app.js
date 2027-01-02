@@ -388,13 +388,14 @@ $('bSet').onclick = function settings() {
   sheet('Ρυθμίσεις', `<h3>Μονάδα εμβαδού</h3>${chips('unit', Object.entries(UNITS).map(([k, u]) => [k, u[0][0].toUpperCase() + u[0].slice(1)]))}
     <h3>Εμφάνιση</h3>${chips('theme', [['dark', 'Σκούρο'], ['light', 'Ανοιχτό'], ['auto', 'Όπως το κινητό']])}
     <h3>Χάρτης</h3>${chips('base', [['sat', 'Δορυφορικός'], ['osm', 'Δρόμοι']])}
-    <h3>Αρχεία και αντίγραφο ασφαλείας</h3><div class="acts" style="margin:0"><button id="sImp" class="wide">Εισαγωγή KML ή GeoJSON</button><button id="sKml" ${off}>Όλα σε KML</button><button id="sGj" ${off}>Όλα σε GeoJSON</button></div>
-    <p>Οι μετρήσεις μένουν μόνο στο κινητό σου. Αν σβήσεις την εφαρμογή, χάνονται, οπότε κράτα αντίγραφο GeoJSON.</p>
+    <h3>Αρχεία και αντίγραφο ασφαλείας</h3><div class="acts" style="margin:0">${native ? '' : `<button id="sBak" class="main wide" ${off}>Πλήρες αντίγραφο με φωτογραφίες</button>`}<button id="sImp" class="wide">Εισαγωγή ή επαναφορά από αρχείο</button><button id="sKml" ${off}>Όλα σε KML</button><button id="sGj" ${off}>Όλα σε GeoJSON</button></div>
+    <p>Τα χωράφια και οι φωτογραφίες μένουν μόνο στο κινητό σου. Αν σβήσεις την εφαρμογή, χάνονται, οπότε κράτα πλήρες αντίγραφο. Τα αρχεία KML και GeoJSON δεν έχουν φωτογραφίες.</p>
     <h3>DMA</h3><p>DAOK Measurement App</p>
     <h3>Ακρίβεια</h3><p>Το GPS του κινητού έχει συνήθως απόκλιση λίγων μέτρων. Οι μετρήσεις είναι ενδεικτικές και δεν αντικαθιστούν τοπογραφικό διάγραμμα.</p>
     <h3>Κτηματολόγιο</h3><p>Τα όρια και τα ΚΑΕΚ είναι του λειτουργούντος Κτηματολογίου. Πηγή δεδομένων: Ν.Π.Δ.Δ. Ελληνικό Κτηματολόγιο. Είναι για ενημέρωση και δεν έχουν νομική ισχύ.</p>
     <h3>Πηγές ποικιλιών</h3><p>Ελληνικές αμπέλου: Εθνικός Κατάλογος (ΦΕΚ 1196/Β/2022, 2265/Β/2025). Ελληνικές ελιάς: Γεωπονικό Πανεπιστήμιο Αθηνών. Ξένες: τα ίδια ΦΕΚ, Διεθνές Συμβούλιο Ελαιοκομίας, Wikipedia (CC BY-SA 4.0), Wikidata.</p>`);
   each('[data-k]', d => { if (d.k === 'base') { setBase(d.v); Kaek.draw(); } else if (d.k === 'theme') { cfg.theme = d.v; saveCfg(); setTheme(); Kaek.draw(); } else { cfg.unit = d.v; saveCfg(); drawSaved(); } settings(); });
+  if ($('sBak')) $('sBak').onclick = Backup.make;
   $('sImp').onclick = () => $('file').click();
   $('sKml').onclick = () => exportItems(items, 'kml');
   $('sGj').onclick = () => exportItems(items, 'geojson');
@@ -402,9 +403,10 @@ $('bSet').onclick = function settings() {
 $('file').onchange = async e => {
   const f = e.target.files[0]; if (!f) return;
   try {
+    if (await f.slice(0, 2).text() === 'PK') return await Backup.open(f);
     const r = Geo.parse(await f.text()); if (!r.items.length) throw Error('empty');
     Import.open(r);
-  } catch (err) { closeSheet(); toast(err.message === 'crs' ? 'Το αρχείο έχει άλλο σύστημα συντεταγμένων. Αποθήκευσέ το σε WGS84 (EPSG:4326) ή ΕΓΣΑ87 (EPSG:2100).' : /\.kmz$/i.test(f.name) ? 'Τα αρχεία KMZ δεν υποστηρίζονται. Αποθήκευσέ το ως KML.' : 'Το αρχείο δεν διαβάστηκε. Χρειάζεται KML ή GeoJSON.'); }
+  } catch (err) { closeSheet(); toast(err.message === 'crs' ? 'Το αρχείο έχει άλλο σύστημα συντεταγμένων. Αποθήκευσέ το σε WGS84 (EPSG:4326) ή ΕΓΣΑ87 (EPSG:2100).' : err.message === 'newer' ? 'Το αντίγραφο είναι από νεότερη έκδοση. Άνοιξε την εφαρμογή με ίντερνετ, κλείσε την τελείως και δοκίμασε ξανά.' : err.message === 'cut' || err.message === 'crc' ? 'Το αντίγραφο είναι κομμένο ή χαλασμένο. Δοκίμασε να το αντιγράψεις ξανά.' : err.message === 'kmz' ? 'Αυτό το αρχείο δεν είναι αντίγραφο της DMA. Αν είναι KMZ, αποθήκευσέ το ως KML.' : 'Το αρχείο δεν διαβάστηκε. Χρειάζεται αντίγραφο της DMA, KML ή GeoJSON.'); }
   finally { e.target.value = ''; }
 };
 
@@ -423,7 +425,7 @@ document.addEventListener('visibilitychange', () => { if (wakeOn) keepOn(true); 
 const KML = 'application/vnd.google-earth.kml+xml', GEOJSON = 'application/geo+json', fname = s => s.replace(/[\\/:*?"<>|\x00-\x1f]+/g, '_').slice(0, 60) || 'metrisi';
 function saveFile(name, mime, text) {
   if (native) return native.saveFile(name, mime, text);
-  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: mime })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: mime })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
 }
 const shareFile = async (n, m, t) => {
   if (native) return native.shareFile(n, m, t);

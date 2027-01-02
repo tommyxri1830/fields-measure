@@ -4,3 +4,5 @@
 *.jks
 .env*
 node_modules/
+
+dma-antigrafo-*.zip
